@@ -84,7 +84,7 @@ fun SystemScreen(
             Column(Modifier.weight(1f)) {
                 Text("SYSTEM", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(3.dp))
-                Text(if (isThinking) "Analyzing your next move" else "Your tactical performance partner", style = MaterialTheme.typography.bodySmall, color = if (isThinking) EnergyAmber else TextSecondary)
+                Text(if (isThinking) "Thinking…" else "Training & nutrition", style = MaterialTheme.typography.bodySmall, color = if (isThinking) EnergyAmber else TextSecondary)
             }
             IconButton(onClick = { showInfo = true }) { Icon(Icons.Outlined.Info, "About SYSTEM", tint = TextSecondary) }
             IconButton(onClick = onTraining) { Icon(Icons.Outlined.FitnessCenter, "Open training plan", tint = EnergyCyan) }
@@ -129,12 +129,10 @@ fun SystemScreen(
         ) {
             if (messages.isEmpty()) item {
                 AscendCard(Modifier.fillMaxWidth().reveal(1), accent = EnergyCyan, highlighted = true) {
-                    StatusPill("Ready when you are", EnergyCyan)
-                    Spacer(Modifier.height(18.dp))
-                    Text("Clear direction.\nReal progress.", style = MaterialTheme.typography.headlineLarge)
+                    Text("What do you want to change?", style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(7.dp))
                     Text(
-                        "Ask about your plan, training, food, recovery or consistency. SYSTEM can also create a habit or daily quest when you explicitly ask.",
+                        "Try “Add a 10-minute treadmill walk to every workout” or “Swap today with tomorrow.” Review each change before it takes effect.",
                         color = TextSecondary,
                     )
                     Spacer(Modifier.height(14.dp))
@@ -153,16 +151,14 @@ fun SystemScreen(
             if (isThinking) item(key = "system_processing") { SystemProcessingBubble() }
             if (proposal != null) item(key = proposal.id) {
                 AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan, highlighted = true) {
-                    StatusPill("SYSTEM / CHANGE REQUEST", EnergyCyan)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Your confirmation.\nYour command.", style = MaterialTheme.typography.headlineSmall)
+                    Text("Review change", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(12.dp))
                     Text(proposal.summary, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("Not applied yet · expires after 15 minutes or a plan change.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text("Confirm within 15 minutes. Editing your plan cancels this request.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Spacer(Modifier.height(12.dp))
                     SystemButton(if (actionBusy) "Applying…" else "Confirm change", { onConfirm(proposal.id, true) }, Modifier.fillMaxWidth(), enabled = !actionBusy && !isThinking)
-                    TextButton(onClick = { onConfirm(proposal.id, false) }, enabled = !actionBusy && !isThinking) { Text("Keep my current plan") }
+                    TextButton(onClick = { onConfirm(proposal.id, false) }, enabled = !actionBusy && !isThinking) { Text("Cancel change") }
                 }
             }
         }

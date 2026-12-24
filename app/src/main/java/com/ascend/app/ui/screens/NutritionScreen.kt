@@ -66,8 +66,8 @@ fun NutritionScreen(
         else -> MealType.SNACKS
     }
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
             ScreenHeader(
@@ -78,23 +78,19 @@ fun NutritionScreen(
         }
         item {
             AscendCard(Modifier.fillMaxWidth().reveal(1), highlighted = true) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("TODAY'S ENERGY", style = MaterialTheme.typography.labelMedium, color = EnergyViolet)
-                    Spacer(Modifier.weight(1f))
-                    StatusPill("Live", EnergyEmerald)
-                }
-                Spacer(Modifier.height(5.dp))
+                Text("Energy today", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(state.nutrition.calories.toString(), style = MaterialTheme.typography.displayMedium)
                     Text(" / ${state.target?.calories ?: 0} kcal", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(bottom = 7.dp))
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MacroRing("Protein", state.nutrition.protein, state.target?.proteinGrams ?: 0, EnergyCyan, Modifier.weight(1f))
-                    MacroRing("Carbs", state.nutrition.carbs, state.target?.carbohydrateGrams ?: 0, EnergyAmber, Modifier.weight(1f))
-                    MacroRing("Fat", state.nutrition.fat, state.target?.fatGrams ?: 0, EnergyEmerald, Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MacroProgressBar("Protein", state.nutrition.protein, state.target?.proteinGrams ?: 0, "g", EnergyCyan)
+                    MacroProgressBar("Carbs", state.nutrition.carbs, state.target?.carbohydrateGrams ?: 0, "g", EnergyCyan)
+                    MacroProgressBar("Fat", state.nutrition.fat, state.target?.fatGrams ?: 0, "g", EnergyCyan)
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NutrientMini("Fiber", "${state.nutrition.fiber} g", Modifier.weight(1f))
                     NutrientMini("Sugar", "${state.nutrition.sugar} g", Modifier.weight(1f))
@@ -109,10 +105,10 @@ fun NutritionScreen(
         item {
             SystemButton("Add food", { addMeal = suggestedMeal }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(7.dp))
-            Text("Adding to ${suggestedMeal.name.lowercase()}. Use a meal section below to log a different meal.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+            Text("Logging to ${suggestedMeal.name.lowercase()}. Choose another meal below.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         }
         item {
-            SectionHeader("Hydration", "${state.waterMl} / ${state.target?.waterMl ?: 0} ML")
+            SectionHeader("Hydration", "${state.waterMl} / ${state.target?.waterMl ?: 0} ml")
             Spacer(Modifier.height(9.dp))
             AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan) {
                 MacroProgressBar("Water", state.waterMl, state.target?.waterMl ?: 0, "ML", EnergyCyan)
@@ -263,7 +259,7 @@ private fun FoodDialog(
                             AscendTextField(saturatedFat, { saturatedFat = it }, "SAT FAT G", true, Modifier.weight(1f))
                             AscendTextField(sodium, { sodium = it }, "SODIUM MG", true, Modifier.weight(1f))
                         }
-                        SystemButton("CREATE & LOG", {
+                        SystemButton("Create and log", {
                             runCatching {
                                 NewFoodInput(
                                     name, quantity.toDouble(), unit, calories.toDouble(),

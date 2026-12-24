@@ -49,7 +49,7 @@ fun ProgressScreen(state: DashboardState, templates: List<WorkoutTemplateEntity>
         item {
             ScreenHeader(
                 title = "Progress",
-                subtitle = "Patterns over perfection",
+                subtitle = "Training, nutrition and consistency",
                 leading = { FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 trailing = { FilledIconButton(onClick = { logWeight = true }) { Icon(Icons.Outlined.Add, "Log body weight") } },
             )
@@ -92,7 +92,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewItems(state: 
         }
     }
     item {
-        SectionHeader("Campaign statistics")
+        SectionHeader("Overview")
         Spacer(Modifier.height(9.dp))
         AscendCard(Modifier.fillMaxWidth()) {
             MetricGrid(
@@ -106,12 +106,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewItems(state: 
     }
     item { SectionHeader("ASCEND scores", "GAME METRICS") }
     item { AscendScores(state, templates) }
-    item { SectionHeader("Consistency matrix", "8 WEEKS") }
+    item { SectionHeader("Daily completion", "8 weeks") }
     item { Heatmap(state) }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.bodyItems(state: DashboardState, add: () -> Unit) {
-    item { SectionHeader("Body progress", "TREND FOCUSED") }
+    item { SectionHeader("Body weight") }
     if (state.weights.isEmpty()) item { EmptyState("No weight data", "Your progress has not been recorded yet.", "Record first weight", add) }
     else {
         item {
@@ -152,7 +152,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.trainingItems(state: 
     val elapsedWeeks = datedSessions.minOfOrNull { (_, date) -> date }
         ?.let { (ChronoUnit.DAYS.between(it, today).coerceAtLeast(0) + 1) / 7.0 }
         ?.coerceAtLeast(1.0) ?: 1.0
-    item { SectionHeader("Training analytics", "RECORDED") }
+    item { SectionHeader("Training") }
     item {
         AscendCard(Modifier.fillMaxWidth(), highlighted = true) {
             MetricGrid("WORKOUTS / 7D" to week.toString(), "TOTAL WORKOUTS" to complete.size.toString(), "VOLUME" to "${state.trainingVolume.roundToInt()} KG", "AVG / WEEK" to "%.1f".format(complete.size / elapsedWeeks))
@@ -185,7 +185,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.trainingItems(state: 
 private fun androidx.compose.foundation.lazy.LazyListScope.nutritionItems(state: DashboardState) {
     val summaries = state.dailySummaries.takeLast(30)
     val active = summaries.filter { it.calories > 0 }
-    item { SectionHeader("Nutrition analytics", "30 DAY") }
+    item { SectionHeader("Nutrition", "30 days") }
     item {
         AscendCard(Modifier.fillMaxWidth(), highlighted = true) {
             MetricGrid(
@@ -200,7 +200,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.nutritionItems(state:
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.consistencyItems(state: DashboardState) {
-    item { SectionHeader("Consistency matrix", "SELECTABLE HISTORY") }
+    item { SectionHeader("Daily completion", "Select a day") }
     item { Heatmap(state) }
     item {
         AscendCard(Modifier.fillMaxWidth()) {
@@ -218,7 +218,7 @@ private fun AscendScores(state: DashboardState, templates: List<WorkoutTemplateE
     val discipline = if (state.habits.isEmpty()) 0 else (state.habitCompletions.size * 100 / state.habits.size)
     val consistency = (state.streak.current * 4).coerceAtMost(100)
     AscendCard(Modifier.fillMaxWidth()) {
-        Text("Gamification scores based on activity — not physiological measurements.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text("These scores reflect your logged activity in ASCEND.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
         Spacer(Modifier.height(14.dp))
         listOf("STRENGTH" to workoutRate, "ENDURANCE" to (workoutRate * .8).roundToInt(), "NUTRITION" to nutrition, "DISCIPLINE" to discipline, "RECOVERY" to ((consistency + nutrition) / 2), "CONSISTENCY" to consistency).forEach { (label, value) ->
             MacroProgressBar(label, value, 100, "", if (value >= 70) EnergyEmerald else EnergyViolet)
@@ -339,7 +339,7 @@ private fun WeightDialog(onDismiss: () -> Unit, onSave: (Double, String) -> Unit
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = AngularShape, color = DeepSurface) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("RECORD BODY WEIGHT", style = MaterialTheme.typography.titleLarge)
+                Text("Log weight", style = MaterialTheme.typography.titleLarge)
                 AscendTextField(value, { value = it }, "WEIGHT KG", true)
                 AscendTextField(note, { note = it }, "OPTIONAL NOTE")
                 Text("Daily fluctuations are normal. ASCEND emphasizes trends over single readings.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)

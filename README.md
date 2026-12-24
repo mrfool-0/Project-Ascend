@@ -1,8 +1,16 @@
 # Project ASCEND
 
-**TURN YOUR LIFE INTO A QUEST**
+**1.10.0 · Android**
 
 ASCEND is an offline-first native Android health, training, nutrition, habit, and progression tracker. Its original **ASCEND SYSTEM UI** uses a restrained dark-fantasy RPG language—player status, protocols, quests, ranks, and progression—while keeping health data legible and grounded.
+
+## Build or adjust a training week
+
+During player setup, pick the days you can train, your equipment, time budget, lifting priorities and movement limits. Review the proposed week before saving. Full body selects all seven focus regions. The weekly split controls which regions train together.
+
+Existing players keep their plan after updating. Open **Home → View & edit training plan → Customize plan** to try the new planner. Check the preview before selecting **Save plan**. Saving replaces upcoming prescriptions, manual changes and remaining swaps. Earlier workouts, started sessions and nutrition targets stay in place.
+
+To make a smaller change, tap a training day and edit an exercise, or use the arrows to swap two days this week. The weekly set chart counts each movement under its primary muscle. See the [training decisions and limits](docs/TRAINING_SYSTEM_AUDIT.md) and [interface review](docs/PREMIUM_UI_AUDIT.md).
 
 ## What is implemented
 
@@ -10,7 +18,7 @@ ASCEND is an offline-first native Android health, training, nutrition, habit, an
 - Mifflin–St Jeor calorie estimation with transparent maintenance calculation; bounded calorie, macro, and water inputs; smart milliliter/liter formatting; and live macro-energy feedback
 - Level 1–100 progression, eleven original ranks, a durable XP ledger, duplicate-source protection, streaks and achievements
 - A custom 2–6 day program generated from focus, experience, equipment, schedule, reported limitations, and the selected Full Body, Push/Pull/Legs, Upper/Lower, or Automatic architecture; frequency-aware working sets and rotating A/B/C movement patterns keep weekly volume balanced instead of repeating the same session
-- A finite signal-lock quest-entry glitch, spring press feedback, staggered reveals and smooth screen transitions. Decorative motion and robotic typing respect Android's Remove animations setting. Workout demonstrations remain animation-free.
+- A finite signal-lock quest-entry glitch, short press feedback, staggered reveals and smooth screen transitions. Decorative motion and robotic typing respect Android's Remove animations setting. Workout demonstrations remain animation-free.
 - Validated set/weight/rep logging, atomic session creation, duplicate-launch protection, a background-accurate rest timer with cancel controls, confirmed exercise removal, completion rewards, progression suggestions and PR detection
 - A searchable offline catalog of global everyday foods—including common grains, fruit, vegetables, dairy, pulses, beef, poultry, seafood, and prepared meals—plus manual custom-food creation, meal logging, scaled servings, saved meals, and hydration
 - Checkbox, number, duration and avoidance habit models with configurable difficulty and a 75 XP daily anti-farming cap
@@ -86,7 +94,7 @@ Room owns structured health/progression records. DataStore owns lightweight pref
 
 ## Database
 
-Schema 7 includes user profile and nutrition target, foods/logs/saved meals, weight and body measurements, versioned exercises/templates/sessions/sets (including timed cardio duration), date-specific workout overrides, durable SYSTEM proposals, habits/completions, scheduled quests/completions, XP transactions, achievements/unlocks, and daily summaries. Non-destructive migrations preserve older installations.
+Schema 8 stores lifting priority, return after a break, excluded movements and optional walking time. It includes the user profile and nutrition target, foods/logs/saved meals, weight and body measurements, versioned exercises/templates/sessions/sets (including timed cardio duration), date-specific workout overrides, durable SYSTEM proposals, habits/completions, scheduled quests/completions, XP transactions, achievements/unlocks, and daily summaries. Non-destructive migrations preserve older installations.
 
 Daily records use a local calendar date string (`YYYY-MM-DD`) in addition to an event timestamp. This preserves the day the user intended even if their timezone changes later.
 
@@ -126,12 +134,12 @@ Local unit tests cover:
 - weight trend calculation
 - nutrition-target bounds, macro coherence, and liter-to-milliliter conversion
 - Full Body and selected-split weekly-map scaling across 3/4/5-day routines
-- balanced Full Body movement coverage, workout variation, and frequency-aware volume
+- Full Body movement coverage, workout variation, training limits, equipment substitutions and time estimates across 4,800 combinations
 - typo-tolerant SYSTEM intent detection, contextual follow-ups, and exercise-form answers
 - safe natural-language parsing for habit and custom-quest creation commands
 - workout input bounds, finite numeric values and valid custom-exercise ranges
 
-Instrumented Compose/Room tests additionally cover completed-set locking, confirmed exercise removal, reduced-motion quest entry and atomic session creation/rollback. See the interface audit for commands and the tested device scope.
+Instrumented Compose and Room tests cover offline onboarding, plan previews and edits, progress across rebuilds, training pauses, schema upgrades, completed-set locking, confirmed exercise removal, reduced-motion quest entry and atomic session creation. See the interface audit for commands and the tested device scope.
 
 ## Privacy and safety
 

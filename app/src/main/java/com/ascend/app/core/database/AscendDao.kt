@@ -47,7 +47,6 @@ interface AscendDao {
     @Upsert suspend fun upsertExercises(values: List<ExerciseEntity>)
     @Upsert suspend fun upsertTemplates(values: List<WorkoutTemplateEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertWorkoutExercises(values: List<WorkoutExerciseEntity>)
-    @Query("DELETE FROM workout_exercise WHERE id = :id") suspend fun deleteWorkoutExercise(id: String)
     @Query("SELECT * FROM workout_template WHERE active = 1 AND rotationIndex = :index LIMIT 1") suspend fun templateForIndex(index: Int): WorkoutTemplateEntity?
     @Query("SELECT * FROM workout_template ORDER BY rotationIndex") fun observeTemplates(): Flow<List<WorkoutTemplateEntity>>
     @Query("SELECT * FROM workout_template WHERE id = :id") suspend fun templateById(id: String): WorkoutTemplateEntity?
@@ -84,6 +83,17 @@ interface AscendDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertWorkoutSets(values: List<WorkoutSetEntity>)
     @Update suspend fun updateWorkoutSet(value: WorkoutSetEntity)
     @Query("SELECT * FROM workout_set WHERE sessionId = :sessionId ORDER BY exerciseId, setNumber") fun observeWorkoutSets(sessionId: String): Flow<List<WorkoutSetEntity>>
+    @Query("""
+        SELECT ws.* FROM workout_set ws
+        JOIN workout_session s ON s.id = ws.sessionId
+        JOIN exercise e ON e.id = ws.exerciseId
+        WHERE e.name = :name COLLATE NOCASE AND e.equipment = :equipment
+          AND s.localDate < :before AND s.completedAt IS NOT NULL
+          AND ws.completed = 1 AND ws.durationSeconds = 0
+        ORDER BY s.localDate DESC, s.startedAt DESC, ws.setNumber LIMIT 20
+    """)
+    suspend fun previousStrengthSets(name: String, equipment: String, before: String): List<WorkoutSetEntity>
+
     @Query("SELECT * FROM workout_set WHERE exerciseId = :exerciseId AND completed = 1 ORDER BY completedAt DESC") suspend fun completedSets(exerciseId: String): List<WorkoutSetEntity>
     @Query("SELECT * FROM workout_set WHERE sessionId = :sessionId AND exerciseId = :exerciseId ORDER BY setNumber") suspend fun setsForSessionExercise(sessionId: String, exerciseId: String): List<WorkoutSetEntity>
     @Query("DELETE FROM workout_set WHERE sessionId = :sessionId AND exerciseId = :exerciseId") suspend fun deleteSessionExerciseSets(sessionId: String, exerciseId: String)
@@ -110,6 +120,8 @@ interface AscendDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertXp(value: XpTransactionEntity): Long
     @Query("DELETE FROM xp_transaction WHERE sourceType = :sourceType AND sourceId = :sourceId AND sourceDate = :date")
     suspend fun deleteXp(sourceType: String, sourceId: String, date: String)
+    @Query("UPDATE xp_transaction SET sourceId = :updated WHERE sourceType = 'EXERCISE' AND sourceId = :original AND sourceDate = :date")
+    suspend fun moveExerciseXp(original: String, updated: String, date: String)
     @Query("SELECT COALESCE(SUM(amount), 0) FROM xp_transaction") fun observeLifetimeXp(): Flow<Int>
     @Query("SELECT COALESCE(SUM(amount), 0) FROM xp_transaction WHERE sourceDate = :date") fun observeXpForDate(date: String): Flow<Int>
     @Query("SELECT COALESCE(SUM(amount), 0) FROM xp_transaction WHERE sourceType = 'HABIT' AND sourceDate = :date") suspend fun habitXpForDate(date: String): Int

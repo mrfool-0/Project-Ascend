@@ -10,6 +10,7 @@ data class PlannedExercise(
     val sets: Int,
     val minReps: Int,
     val maxReps: Int,
+    val durationSeconds: Int = 0,
 )
 
 data class PlannedWorkout(
@@ -37,65 +38,160 @@ object CustomPlanEngine {
         objective: Objective = Objective.GENERAL_HEALTH,
         trainingSplit: TrainingSplit = TrainingSplit.AUTO,
         sessionMinutes: Int = 45,
+        preferences: TrainingPreferences = TrainingPreferences(),
     ): CustomPlan {
         require(frequency in 2..6)
         require(workoutDays.size == frequency)
         require(sessionMinutes in 30..90)
-        val normalizedFocus = FocusRules.normalize(focusAreas)
-        val effectiveSplit = if (trainingSplit == TrainingSplit.AUTO && FocusArea.FULL_BODY in normalizedFocus) {
-            TrainingSplit.FULL_BODY
-        } else {
-            trainingSplit
+        val focus = FocusRules.normalize(focusAreas)
+        require(focus.isNotEmpty())
+        val days = workoutDays.sortedBy { it.value }
+        val priority = preferences.effective(objective)
+        val full = FocusArea.FULL_BODY in focus
+        val split = when {
+            frequency == 2 && trainingSplit == TrainingSplit.PUSH_PULL_LEGS -> TrainingSplit.FULL_BODY
+            trainingSplit != TrainingSplit.AUTO -> trainingSplit
+            frequency <= 2 || (full && frequency == 3) -> TrainingSplit.FULL_BODY
+            frequency == 4 -> TrainingSplit.UPPER_LOWER
+            else -> TrainingSplit.AUTO
         }
-        val base = weeklyArchitecture(frequency, effectiveSplit)
-        val setCount = prescribedWorkingSets(frequency, experience, objective)
-        val exerciseLimit = when {
-            effectiveSplit == TrainingSplit.FULL_BODY -> 7
-            experience == Experience.BEGINNER || objective == Objective.BUILD_CONSISTENCY -> 4
-            else -> 6
-        }
+        val base = weeklyArchitecture(frequency, split)
+        val gentle = experience == Experience.BEGINNER || preferences.returning || priority == LiftPriority.PRACTICE
+        val paused = InjuryArea.CARDIOVASCULAR in injuries || InjuryArea.OTHER in injuries
+        val walk = if (injuries.any { it != InjuryArea.NONE }) 0 else preferences.walkMinutes
+        val targets = focus.map { if (it == FocusArea.CORE) "Core" else it.name.lowercase().replaceFirstChar(Char::uppercase) }
+        val notes = linkedSetOf<String>()
+        if (paused) notes += "Medical clearance needed. Review your limits with a clinician before starting a program. Training is paused."
+        else if (injuries.any { it != InjuryArea.NONE }) notes += "Some movements and finishers were left out. Check the entire plan with a clinician before starting. Notes are for your reference only."
+        if (trainingSplit == TrainingSplit.PUSH_PULL_LEGS && frequency == 2) notes += "Two days use full body so neither day skips a major movement pattern."
+        if (frequency >= 5) notes += "This schedule uses lower per-session volume. Add rest if recovery falls behind."
+        if (preferences.returning) notes += "Returning after a break limits working sets to two. Review this setting after two comfortable weeks."
+        if (equipment == Equipment.BODYWEIGHT) notes += "Prone back work trains control. Loaded pulling needs suitable equipment."
+        if (split == TrainingSplit.FULL_BODY && days.any { it.plus(1) in days }) notes += "Consecutive full-body days use lighter volume on the second day. Space sessions apart when possible."
         val sessions = base.mapIndexed { index, name ->
-            if (InjuryArea.CARDIOVASCULAR in injuries) {
-                return@mapIndexed PlannedWorkout("CLEARANCE / RECOVERY", 20, emptyList(), recovery = true)
+            if (paused) return@mapIndexed PlannedWorkout(TrainingGuide.PAUSED, 0, emptyList(), recovery = true)
+            val consecutive = split == TrainingSplit.FULL_BODY && days[index].minus(1) in days
+            val limit = when {
+                consecutive -> 1
+                gentle || frequency >= 5 -> 2
+                priority == LiftPriority.GROWTH -> 4
+                else -> 3
             }
-            val exercises = exercisesFor(name, equipment, setCount, index)
-                .let { addFocusExercise(it, normalizedFocus, equipment, setCount, index, exerciseLimit) }
-                .map { adaptForInjuries(it, injuries, equipment) }
-                .map { exercise ->
-                    if (objective == Objective.BUILD_CONSISTENCY) {
-                        exercise.copy(sets = minOf(exercise.sets, setCount))
-                    } else {
-                        exercise
-                    }
+            val variant = base.take(index).count { it.substringBefore(' ') == name.substringBefore(' ') }
+            val pool = exercisesFor(name, equipment, 1, variant)
+            val upper = !name.startsWith("LOWER") && !name.startsWith("LEGS")
+            val lower = !name.startsWith("UPPER") && !name.startsWith("PUSH") && !name.startsWith("PULL")
+            val eligible = targets.filter { group ->
+                when (group) {
+                    "Glutes", "Legs" -> lower
+                    "Chest", "Shoulders" -> upper && !name.startsWith("PULL")
+                    "Back" -> upper && !name.startsWith("PUSH")
+                    "Arms" -> upper
+                    "Core" -> true
+                    else -> false
                 }
-                .distinctBy { it.name }
-                .take(exerciseLimit)
-            val affordableSets = ((sessionMinutes - 12) / (exercises.size.coerceAtLeast(1) * 2)).coerceAtLeast(1)
-            val timed = exercises.map { it.copy(sets = minOf(it.sets, affordableSets)) }
-            PlannedWorkout(name, 12 + timed.sumOf { it.sets * 2 }, timed)
+            }
+            val extras = eligible.mapNotNull { group ->
+                val area = FocusArea.valueOf(group.uppercase())
+                if (area == FocusArea.ARMS && name.startsWith("PUSH")) null
+                else focusExercise(area, equipment, 1)
+            }
+            fun adjust(move: PlannedExercise) = if (!gentle) move else when (move.name) {
+                    "Barbell Bench Press" -> move.copy(name = "Machine Chest Press")
+                    "Barbell Squat" -> move.copy(name = "Leg Press")
+                    "Bulgarian Split Squat" -> move.copy(name = "Supported Split Squat")
+                    "Pike Push-up" -> move.copy(name = "Kneeling Push-up", muscleGroup = "Chest")
+                    "Diamond Push-up" -> move.copy(name = "Self-resisted Biceps Curl")
+                    "Single-leg Hip Hinge" -> move.copy(name = "Glute Bridge", muscleGroup = "Glutes")
+                    else -> move
+                }
+            val candidates = (pool + extras).map(::adjust)
+            val available = candidates.filter { TrainingGuide.allows(it, injuries, preferences.avoid) }
+            // Try a compatible variant before dropping an entire pattern, e.g. a row in place of a pulldown.
+            val substitutes = (candidates.map { it.muscleGroup } - available.map { it.muscleGroup }.toSet())
+                .distinct().mapNotNull { group ->
+                    if (group == "Arms" && (name.startsWith("PUSH") || name.startsWith("PULL"))) null
+                    else alternatives(group, equipment, injuries, preferences.avoid)
+                        .map(::adjust).firstOrNull { TrainingGuide.allows(it, injuries, preferences.avoid) }
+                }
+            val allowed = (available + substitutes).distinctBy { it.name }
+            if (allowed.isEmpty()) {
+                notes += "No matching movements for $name. Review your exclusions and equipment before training."
+                return@mapIndexed PlannedWorkout(TrainingGuide.PAUSED, 0, emptyList(), recovery = true)
+            }
+            // Retain one of each primary pattern before allocating accessories or extra sets.
+            val anchors = allowed.filter { it.muscleGroup in TrainingGuide.mainGroups || (it.muscleGroup == "Shoulders" && it.name.contains("Press")) }
+                .distinctBy { if (it.muscleGroup == "Glutes") "Hamstrings" else it.muscleGroup }
+                .sortedByDescending { it.muscleGroup in eligible }
+            val accessories = if (full && priority == LiftPriority.PRACTICE) {
+                val emphasis = listOf("Core", "Shoulders", "Arms")[index % 3]
+                allowed.sortedByDescending { it.muscleGroup == emphasis }
+            } else allowed
+            val ordered = (anchors + extras.map(::adjust).filter { it in allowed } + accessories).distinctBy { it.name }
+            val count = when { // Cap the number of movements independently of set count.
+                priority == LiftPriority.PRACTICE -> if (upper && lower) 5 else 4
+                gentle && !full -> 5
+                else -> 7
+            }
+            val budget = (sessionMinutes - TrainingGuide.WARM_UP) * 60
+            val chosen = mutableListOf<PlannedExercise>()
+            var remaining = budget
+            val reserve = minOf(walk * 60, (budget - minOf(count, ordered.size) * 105).coerceAtLeast(0) / 60 * 60)
+            for (ex in ordered.take(count)) {
+                val heavy = priority == LiftPriority.STRENGTH && !gentle && ex in anchors && equipment != Equipment.BODYWEIGHT &&
+                    ex.name.contains(Regex("Press|Squat|Deadlift|Row|Pulldown|Hip Thrust")) && !ex.name.contains("Split")
+                val item = when {
+                    heavy -> ex.copy(minReps = 5, maxReps = 8)
+                    ex in anchors && ex.minReps < 8 -> ex.copy(minReps = 8, maxReps = 12)
+                    else -> ex
+                }
+                if (TrainingGuide.cost(item) > remaining - reserve) break
+                chosen += item
+                remaining -= TrainingGuide.cost(item)
+            }
+            for (round in 2..limit) {
+                for (i in chosen.indices.sortedByDescending { chosen[it].muscleGroup in eligible }) {
+                    val old = chosen[i]
+                    if (round > 2 && old.muscleGroup !in TrainingGuide.mainGroups && old.muscleGroup !in eligible) continue
+                    if (round > 3 && (old.muscleGroup !in eligible && !full || experience != Experience.ADVANCED && i >= 2)) continue
+                    val next = old.copy(sets = round)
+                    val extra = TrainingGuide.cost(next) - TrainingGuide.cost(old)
+                    if (extra > remaining - reserve) continue
+                    chosen[i] = next
+                    remaining -= extra
+                }
+            }
+            if (reserve > 0) chosen += PlannedExercise("Easy walk", "Cardio", 1, 1, 1, reserve)
+            if (reserve < walk * 60) notes += "Walking time was shortened to fit your session limit."
+            PlannedWorkout(name, TrainingGuide.minutes(chosen.sumOf(TrainingGuide::cost)), chosen)
         }
-        val safety = buildList {
-            if (injuries.any { it != InjuryArea.NONE }) add("Movements were conservatively substituted around reported limitations. Stop if pain appears and get clinical clearance where appropriate.")
-            if (InjuryArea.CARDIOVASCULAR in injuries) add("Medical clearance is required before vigorous training; ASCEND cannot assess cardiovascular safety.")
-            add("Begin below maximum effort, preserve technique, and progress only after every target rep is controlled across two sessions.")
-            if (frequency >= 5) add("High-frequency programming uses lower per-session set counts so weekly work remains recoverable.")
-            if (effectiveSplit == TrainingSplit.FULL_BODY && workoutDays.any { day -> day.plus(1) in workoutDays }) add("Your selection includes consecutive full-body days. Consider spacing them out; use the weekly map to protect recovery.")
-            if (equipment == Equipment.BODYWEIGHT) add("No equipment selected: prone back work is included, but it is not equivalent to loaded rows or pulldowns.")
-            add("Session estimates include warm-up and rest. Full Body covers major muscle groups through compound movements and accessories.")
+        val training = sessions.filterNot { it.recovery }
+        if (training.isNotEmpty()) {
+            notes += when {
+                preferences.returning -> "Start light and repeat the lower end of your rep range until it feels comfortable."
+                gentle -> "Practice each movement with easy loads. Complete the lower rep target first."
+                priority == LiftPriority.STRENGTH -> "Start with the main lifts. Use longer rests for heavy sets, and keep the last reps controlled."
+                priority == LiftPriority.GROWTH -> "Extra working sets go to your priorities when time allows. Keep a stable load as you build reps."
+                else -> "Use a load you can repeat with control. Main movements come first, then smaller muscle groups."
+            }
+            val coverage = training.flatMap { it.exercises }.map { it.muscleGroup }.toSet()
+            val regions = if (full) listOf("Chest", "Back", "Legs", "Core", "Shoulders", "Arms", "Glutes") else targets
+            val includesGlutes = training.any { workout ->
+                workout.exercises.any { ex -> listOf("Deadlift", "Squat", "Hinge").any(ex.name::contains) }
+            }
+            val missing = regions.filterNot { it in coverage || (it == "Glutes" && includesGlutes) }
+            if (missing.isNotEmpty()) notes += "No direct work scheduled for ${missing.joinToString()}. Review time, split and movement limits."
+            if (equipment == Equipment.HOME_GYM) notes += "The home plan assumes dumbbells and floor space. Choose bodyweight if you have no weights."
+            if (training.size < 4 && split in setOf(TrainingSplit.UPPER_LOWER, TrainingSplit.PUSH_PULL_LEGS))
+                notes += "Some regions train only once this week. Choose full body for more frequent practice."
+            notes += "Start with six minutes of easy movement and light practice sets. Leave 2–3 good reps in reserve. Stop if you feel pain."
+            notes += "Add reps within the range first. After two controlled sessions at the top of every set, try the smallest load increase or a harder variation."
         }
         return CustomPlan(
-            title = "${frequency}-DAY ${effectiveSplit.displayName} ${objective.name.replace('_', ' ')} PROTOCOL",
-            workouts = sessions + PlannedWorkout("RECOVERY PROTOCOL", 20, emptyList(), recovery = true),
-            weeklyDays = workoutDays.sortedBy { it.value },
-            safetyNotes = safety,
+            title = if (training.isEmpty()) "Training paused" else "${training.size}-day · ${if (split == TrainingSplit.AUTO) base.joinToString(" / ") else split.displayName}",
+            workouts = sessions + PlannedWorkout(if (paused) TrainingGuide.PAUSED else "RECOVERY PROTOCOL", if (paused) 0 else 20, emptyList(), recovery = true),
+            weeklyDays = days, safetyNotes = notes.toList(),
         )
-    }
-
-    private fun prescribedWorkingSets(frequency: Int, experience: Experience, objective: Objective): Int = when {
-        objective == Objective.BUILD_CONSISTENCY -> 2
-        frequency >= 5 -> 2
-        experience == Experience.BEGINNER -> 2
-        else -> 3
     }
 
     fun weeklyArchitecture(frequency: Int, trainingSplit: TrainingSplit): List<String> {
@@ -133,6 +229,14 @@ object CustomPlanEngine {
         val week = ChronoUnit.WEEKS.between(startWeek, dateWeek).toInt()
         return Math.floorMod(week * days.size + position, days.size)
     }
+
+    fun alternatives(group: String, equipment: Equipment, injuries: Set<InjuryArea>, avoid: Set<Avoid>): List<PlannedExercise> =
+        (0..2).flatMap { variant ->
+            listOf("FULL BODY", "UPPER", "LOWER", "PULL", "PUSH").flatMap { exercisesFor(it, equipment, 1, variant) }
+        }.distinctBy { it.name }.filter {
+            (it.muscleGroup == group || (group in setOf("Hamstrings", "Glutes") && it.muscleGroup in setOf("Hamstrings", "Glutes"))) &&
+                TrainingGuide.allows(it, injuries, avoid)
+        }
 
     private fun exercisesFor(name: String, equipment: Equipment, sets: Int, variant: Int): List<PlannedExercise> {
         val accessorySets = minOf(sets, 3)
@@ -194,8 +298,8 @@ object CustomPlanEngine {
         val hipDominant = movementVariant(
             variant,
             gym = listOf("Romanian Deadlift", "Hip Thrust", "Leg Curl"),
-            bodyweight = listOf("Single-leg Hip Hinge", "Glute Bridge", "Sliding Leg Curl"),
-            dumbbell = listOf("Dumbbell Romanian Deadlift", "Dumbbell Hip Thrust", "Dumbbell Leg Curl"),
+            bodyweight = listOf("Single-leg Hip Hinge", "Glute Bridge", "Heel Walkout"),
+            dumbbell = listOf("Dumbbell Romanian Deadlift", "Dumbbell Glute Bridge", "Dumbbell Hip Hinge"),
             equipment = equipment,
             group = if (variant % 3 == 1) "Glutes" else "Hamstrings",
             sets = sets,
@@ -222,10 +326,10 @@ object CustomPlanEngine {
         )[Math.floorMod(variant, 3)]
 
         return when {
-            name.startsWith("PUSH") -> listOf(pushPrimary, pushSecondary, shoulderAccessory, armAccessory, core)
-            name.startsWith("PULL") -> listOf(pullPrimary, pullSecondary, shoulderAccessory, armAccessory, core)
+            name.startsWith("PUSH") -> listOf(pushPrimary, pushSecondary, shoulderAccessory, move("Triceps Pushdown", "Close-grip Push-up", "Dumbbell Triceps Extension", equipment, "Arms", 1, 10, 15), core)
+            name.startsWith("PULL") -> listOf(pullPrimary, pullSecondary, move("Cable Curl", "Self-resisted Biceps Curl", "Hammer Curl", equipment, "Arms", 1, 10, 15), core)
             name.startsWith("LEGS") || name.startsWith("LOWER") -> listOf(kneeDominant, hipDominant, calf, core)
-            name.startsWith("UPPER") -> listOf(pushPrimary, pushSecondary, pullPrimary, pullSecondary, core)
+            name.startsWith("UPPER") -> listOf(pushPrimary, pullPrimary, pushSecondary, pullSecondary, shoulderAccessory, armAccessory, core)
             else -> listOf(if (pushPrimary.muscleGroup == "Chest") pushPrimary else pushSecondary, pullPrimary, kneeDominant, hipDominant, core, shoulderAccessory, armAccessory)
         }
     }
@@ -246,46 +350,17 @@ object CustomPlanEngine {
         return move(gym[index], bodyweight[index], dumbbell[index], equipment, group, sets, min, max)
     }
 
-    private fun addFocusExercise(
-        current: List<PlannedExercise>,
-        focus: Set<FocusArea>,
-        equipment: Equipment,
-        sets: Int,
-        workoutIndex: Int,
-        exerciseLimit: Int,
-    ): List<PlannedExercise> {
-        val selectedFocus = focus.filterNot { it == FocusArea.FULL_BODY }.sortedBy { it.ordinal }.takeIf { it.isNotEmpty() }
-            ?.let { it[Math.floorMod(workoutIndex, it.size)] }
-        val focusSets = minOf(sets, 3)
-        val focusMove = when (selectedFocus) {
+    private fun focusExercise(selectedFocus: FocusArea, equipment: Equipment, focusSets: Int): PlannedExercise? = when (selectedFocus) {
             FocusArea.FULL_BODY -> null
-            FocusArea.GLUTES -> move("Hip Thrust", "Glute Bridge", "Dumbbell Hip Thrust", equipment, "Glutes", sets, 8, 15)
+            FocusArea.GLUTES -> move("Hip Thrust", "Glute Bridge", "Dumbbell Glute Bridge", equipment, "Glutes", focusSets, 8, 15)
             FocusArea.CHEST -> move("Chest Fly", "Wide Push-up", "Dumbbell Fly", equipment, "Chest", focusSets, 10, 15)
             FocusArea.BACK -> move("Machine Row", "Superman Row", "Dumbbell Pullover", equipment, "Back", focusSets, 10, 15)
             FocusArea.SHOULDERS -> move("Machine Lateral Raise", "Prone Y Raise", "Dumbbell Lateral Raise", equipment, "Shoulders", focusSets, 12, 20)
             FocusArea.ARMS -> move("Cable Curl", "Close-grip Push-up", "Hammer Curl", equipment, "Arms", focusSets, 10, 15)
             FocusArea.CORE -> PlannedExercise("Heel Tap", "Core", focusSets, 10, 20)
             FocusArea.LEGS -> move("Leg Extension", "Reverse Lunge", "Dumbbell Split Squat", equipment, "Legs", focusSets, 10, 15)
-            FocusArea.ENDURANCE -> PlannedExercise("Zone 2 Finisher", "Endurance", 1, 10, 20)
-            FocusArea.MOBILITY -> PlannedExercise("Mobility Flow", "Mobility", 1, 8, 12)
-            null -> null
+            FocusArea.ENDURANCE, FocusArea.MOBILITY -> null
         }
-        if (focusMove == null || current.any { it.name == focusMove.name }) return current
-        val coreIndex = current.indexOfFirst { it.muscleGroup == "Core" }
-        val latestRetainedIndex = (exerciseLimit - 1).coerceAtLeast(0)
-        val insertionIndex = minOf(if (coreIndex == -1) current.size else coreIndex, latestRetainedIndex)
-        return current.toMutableList().apply { add(insertionIndex, focusMove) }
-    }
-
-    private fun adaptForInjuries(exercise: PlannedExercise, injuries: Set<InjuryArea>, equipment: Equipment): PlannedExercise = when {
-        InjuryArea.KNEE in injuries && exercise.name.contains(Regex("Squat|Lunge|Leg Press")) -> PlannedExercise("Pain-free Glute Bridge", "Glutes", exercise.sets, 10, 15)
-        InjuryArea.LOWER_BACK in injuries && exercise.name.contains(Regex("Deadlift|Hip Hinge|Barbell Row")) -> PlannedExercise("Supported Hamstring Curl", "Hamstrings", exercise.sets, 10, 15)
-        InjuryArea.SHOULDER in injuries && exercise.name.contains(Regex("Overhead|Pike|Lateral")) -> PlannedExercise("Pain-free Scapular Control", "Shoulders", minOf(exercise.sets, 2), 10, 15)
-        InjuryArea.WRIST in injuries && exercise.name.contains("Push-up") -> move("Machine Chest Press", "Forearm Plank", "Neutral-grip Floor Press", equipment, "Chest", exercise.sets, 8, 12)
-        InjuryArea.ANKLE in injuries && exercise.name.contains(Regex("Calf|Lunge")) -> PlannedExercise("Seated Leg Extension", "Legs", exercise.sets, 10, 15)
-        InjuryArea.HIP in injuries && exercise.name.contains(Regex("Squat|Lunge|Deadlift|Hip Hinge|Leg Press")) -> PlannedExercise("Clinician-approved Hip Isometric", "Glutes", 2, 10, 20)
-        else -> exercise
-    }
 
     private fun move(gym: String, bodyweight: String, dumbbell: String, equipment: Equipment, group: String, sets: Int, min: Int, max: Int) =
         PlannedExercise(

@@ -48,7 +48,7 @@ fun QuestsScreen(
         val date = runCatching { LocalDate.parse(it.localDate) }.getOrNull()
         date != null && !date.isBefore(weekStart) && !date.isAfter(currentDate)
     }
-    val plannedTraining = (state.profile?.workoutFrequency ?: 1).coerceAtLeast(1)
+    val plannedTraining = templates.count { it.active && !it.isRecovery }
     val recoveryTemplateIds = templates.filter { it.isRecovery }.map { it.id }.toSet()
     val completedProtocols = state.workoutHistory.count {
         val date = runCatching { LocalDate.parse(it.localDate) }.getOrNull()
@@ -57,11 +57,11 @@ fun QuestsScreen(
     val elapsedWeekDays = (ChronoUnit.DAYS.between(weekStart, currentDate).toInt() + 1).coerceIn(1, 7)
     val weeklyAdherence = weekSummaries.sumOf { it.completionPercent }.toDouble() / (elapsedWeekDays * 100.0)
     val weeklyProgress = mapOf(
-        "weekly_iron" to (completedProtocols.toDouble() / plannedTraining).coerceIn(0.0, 1.0),
+        "weekly_iron" to (completedProtocols.toDouble() / plannedTraining.coerceAtLeast(1)).coerceIn(0.0, 1.0),
         "weekly_nutrition" to (weekSummaries.count { summary -> target != null && summary.calories.toDouble() / target.calories in .9..1.1 }.toDouble() / 5).coerceIn(0.0, 1.0),
         "weekly_consistency" to weeklyAdherence / .8,
     )
-    val dailyQuests = quests.filter { it.type == QuestType.DAILY.name && com.ascend.app.domain.QuestStatus.isScheduled(it, currentDate) }
+    val dailyQuests = quests.filter { it.type == QuestType.DAILY.name && com.ascend.app.domain.QuestStatus.isAvailable(it, state, currentDate) }
     val dailyCompleted = dailyQuests.count { quest -> dailyStatus[quest.id] ?: (quest.id in state.questCompletions) }
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 32.dp),
@@ -70,7 +70,7 @@ fun QuestsScreen(
         item {
             ScreenHeader(
                 title = "Quest ledger",
-                subtitle = "Objectives shape ascension",
+                subtitle = "Daily and weekly goals",
                 leading = { FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             )
         }
@@ -87,8 +87,8 @@ fun QuestsScreen(
                 QuestPanel(quest, complete, action)
             }
         }
-        item { SectionHeader("Weekly quests", "RESET MONDAY") }
-        quests.filter { it.type == QuestType.WEEKLY.name }.forEach { quest ->
+        item { SectionHeader("Weekly quests", "Resets Monday") }
+        quests.filter { it.type == QuestType.WEEKLY.name && (plannedTraining > 0 || it.id != "weekly_iron") }.forEach { quest ->
             item(key = quest.id) {
                 val progress = (weeklyProgress[quest.id] ?: 0.0).coerceIn(0.0, 1.0)
                 val complete = progress >= 1.0

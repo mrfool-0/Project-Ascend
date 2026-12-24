@@ -11,6 +11,10 @@ object QuestStatus {
         HabitFrequency.THREE_TIMES_WEEKLY.name -> date.dayOfWeek.value in setOf(1, 3, 5)
         else -> true
     }
+    fun isAvailable(quest: QuestEntity, state: DashboardState, date: LocalDate) =
+        isScheduled(quest, date) && !(quest.id == "daily_workout" && state.trainingPaused) &&
+            !(quest.id == "daily_discipline" && state.habits.isEmpty())
+
     fun daily(state: DashboardState, date: LocalDate): Map<String, Boolean> {
         val target = state.target
         return mapOf(
@@ -24,7 +28,7 @@ object QuestStatus {
     fun pending(state: DashboardState, quests: List<QuestEntity>, date: LocalDate): List<String> {
         if (state.profile == null) return emptyList()
         val status = daily(state, date)
-        val remaining = quests.filter { isScheduled(it, date) && it.type == QuestType.DAILY.name && !(status[it.id] ?: (it.id in state.questCompletions)) }
+        val remaining = quests.filter { isAvailable(it, state, date) && it.type == QuestType.DAILY.name && !(status[it.id] ?: (it.id in state.questCompletions)) }
             .map { if (it.id.startsWith("custom_")) it.title + " · " + it.description.substringBefore(" • tap") else it.title }
         val habits = state.habits.filter { it.id !in state.habitCompletions }.map { it.name }
         return (remaining + habits).distinct()

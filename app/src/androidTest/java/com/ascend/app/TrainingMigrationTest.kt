@@ -40,12 +40,15 @@ class TrainingMigrationTest {
             sqlite.execSQL("INSERT INTO workout_set VALUES ('set','session','row',1,10,8,1,1)")
             sqlite.version = 4
         }
-        val db = Room.databaseBuilder(context, AscendDatabase::class.java, name).addMigrations(AscendDatabase.MIGRATION_4_5, AscendDatabase.MIGRATION_5_6, AscendDatabase.MIGRATION_6_7).build()
+        val db = Room.databaseBuilder(context, AscendDatabase::class.java, name).addMigrations(AscendDatabase.MIGRATION_4_5, AscendDatabase.MIGRATION_5_6, AscendDatabase.MIGRATION_6_7, AscendDatabase.MIGRATION_7_8).build()
         try {
             val profile = requireNotNull(db.dao().observeProfile().first())
             assertEquals("TEST", profile.displayName)
             assertEquals("FULL_BODY", profile.focusAreas)
             assertEquals(45, profile.sessionMinutes)
+            assertEquals("AUTO", profile.liftPriority)
+            assertEquals(0, profile.walkMinutes)
+            assertFalse(profile.returning)
             assertTrue(requireNotNull(db.dao().templateById("old")).active)
             assertEquals("Row", db.dao().observeExercises().first().single().name)
             assertEquals("kept", db.dao().workoutSession("session")?.notes)

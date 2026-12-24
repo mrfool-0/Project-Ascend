@@ -82,13 +82,13 @@ fun ProfileSettingsScreen(
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         item {
             ScreenHeader(
                 title = "Profile",
-                subtitle = "Player command center",
+                subtitle = "Player details and settings",
                 leading = {
                     FilledTonalIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
@@ -99,15 +99,9 @@ fun ProfileSettingsScreen(
 
         item {
             AscendCard(Modifier.fillMaxWidth().reveal(1), highlighted = true) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PLAYER IDENTITY", style = MaterialTheme.typography.labelMedium, color = EnergyViolet)
-                    Spacer(Modifier.weight(1f))
-                    StatusPill("LVL ${state.level.level}", EnergyCyan)
-                }
-                Spacer(Modifier.height(24.dp))
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        PlayerAvatar(preferences.profileImagePath, size = 96.dp)
+                        PlayerAvatar(preferences.profileImagePath, size = 80.dp)
                         IconButton(
                             onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             modifier = Modifier.align(Alignment.BottomEnd).size(48.dp),
@@ -117,10 +111,10 @@ fun ProfileSettingsScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(profile?.displayName ?: "Player", style = MaterialTheme.typography.headlineLarge)
-                        Text(state.level.rank.title, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text("Level ${state.level.level} · ${state.level.rank.title}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         Spacer(Modifier.height(8.dp))
                         StatusPill(
                             if (profile?.googleAccountEmail != null) "Cloud linked" else "Local profile",
@@ -129,7 +123,7 @@ fun ProfileSettingsScreen(
                     }
                 }
                 imageError?.let {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text(it, color = EnergyCrimson, style = MaterialTheme.typography.bodySmall)
                 }
                 if (preferences.profileImagePath != null) {
@@ -147,12 +141,12 @@ fun ProfileSettingsScreen(
         }
 
         item {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricTile("Lifetime XP", "%,d".format(state.lifetimeXp), Modifier.weight(1f).fillMaxHeight(), EnergyCyan)
                 MetricTile("Streak", "${state.streak.current} days", Modifier.weight(1f).fillMaxHeight(), EnergyAmber, "Best ${state.streak.longest}")
             }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricTile("Workouts", workoutCount.toString(), Modifier.weight(1f).fillMaxHeight(), EnergyEmerald)
                 MetricTile("Achievements", unlocked.size.toString(), Modifier.weight(1f).fillMaxHeight(), EnergyViolet)
             }
@@ -160,8 +154,8 @@ fun ProfileSettingsScreen(
 
         item {
             SectionHeader("Explore")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ProfileShortcut("Progress", "Charts & trends", Icons.Outlined.QueryStats, EnergyCyan, onOpenProgress, Modifier.weight(1f))
                 ProfileShortcut("Quest ledger", "Goals & badges", Icons.Outlined.MilitaryTech, EnergyViolet, onOpenQuests, Modifier.weight(1f))
             }
@@ -169,9 +163,9 @@ fun ProfileSettingsScreen(
 
         item {
             SectionHeader("Your plan")
-            Spacer(Modifier.height(10.dp))
-            SystemButton("Open training command center", onOpenTraining, Modifier.fillMaxWidth(), secondary = true)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
+            SystemButton("Customize training plan", onOpenTraining, Modifier.fillMaxWidth(), secondary = true)
+            Spacer(Modifier.height(12.dp))
             AscendCard(Modifier.fillMaxWidth()) {
                 PlanLine(Icons.Outlined.Flag, "Goal", profile?.objective?.humanize() ?: "Not set")
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
@@ -179,6 +173,8 @@ fun ProfileSettingsScreen(
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
                 PlanLine(Icons.Outlined.AccountTree, "Split", profile?.trainingSplit?.humanize() ?: "Auto")
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
+                PlanLine(Icons.Outlined.Timer, "Time limit", "${profile?.sessionMinutes ?: 45} min")
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline)
                 PlanLine(Icons.Outlined.CenterFocusStrong, "Focus", profile?.focusAreas?.humanizeList() ?: "Balanced")
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
                 PlanLine(Icons.Outlined.HealthAndSafety, "Considerations", profile?.injuries?.humanizeList()?.ifBlank { "None reported" } ?: "None reported")
@@ -187,7 +183,7 @@ fun ProfileSettingsScreen(
 
         item {
             SectionHeader("Preferences")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             SettingsGroup {
                 SettingsExpandableRow(
                     key = "notifications",
@@ -219,7 +215,7 @@ fun ProfileSettingsScreen(
 
         item {
             SectionHeader("Account & privacy")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             SystemButton(if (googleBusy) signInStage?.label ?: "Finishing connection…" else if (profile?.googleAccountEmail != null) "Sync Google progress" else "Link Google & save progress",
                 onGoogleLink, Modifier.fillMaxWidth(), enabled = !googleBusy && cloud.isConfigured)
             Spacer(Modifier.height(8.dp))

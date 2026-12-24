@@ -36,6 +36,7 @@ import com.ascend.app.WorkoutLaunch
 import com.ascend.app.core.database.WorkoutSetEntity
 import com.ascend.app.core.database.WorkoutExerciseDetail
 import com.ascend.app.domain.WorkoutInputRules
+import com.ascend.app.domain.TrainingGuide
 import com.ascend.app.ui.components.*
 import com.ascend.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -79,12 +80,12 @@ fun WorkoutScreen(
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             ScreenHeader(
-                title = launch.template.name,
+                title = launch.template.name.readable(),
                 subtitle = "Active quest · +${launch.template.rewardXp} XP",
                 leading = { FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 trailing = { StatusPill("${(progress * 100).toInt()}%", if (requiredComplete) EnergyEmerald else EnergyCyan) },
@@ -92,20 +93,22 @@ fun WorkoutScreen(
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator({ animatedProgress }, Modifier.fillMaxWidth().height(5.dp), color = EnergyViolet, trackColor = Hairline, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round, drawStopIndicator = {})
             Spacer(Modifier.height(8.dp))
-            Text(if (launch.template.isRecovery) "Recovery is part of the plan." else "${sets.count { it.completed }} / ${sets.size} sets logged · Your pace. Your progress.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(if (launch.template.isRecovery) "Recovery is part of the plan." else "${sets.count { it.completed }} / ${sets.size} sets logged", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
         if (!launch.template.isRecovery) item {
-            AscendCard(Modifier.fillMaxWidth().reveal(1), accent = EnergyCyan) {
+            Text("Warm up for about ${TrainingGuide.WARM_UP} minutes. Practice the first lift lightly. Keep 2–3 reps in reserve and stop if you feel pain.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Spacer(Modifier.height(12.dp))
+            AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Timer, null, tint = EnergyCyan)
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("REST TIMER", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                        Text("Rest timer", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                         Text(if (timerSeconds > 0) "%02d:%02d".format(timerSeconds / 60, timerSeconds % 60) else "Ready", style = MaterialTheme.typography.titleLarge)
                     }
                     if (timerSeconds > 0) IconButton(onClick = { timerEndMillis = 0L }) { Icon(Icons.Outlined.Close, "Stop rest timer", tint = TextSecondary) }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(90, 120, 180).forEach { seconds ->
                         SystemButton("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", { timerEndMillis = System.currentTimeMillis() + seconds * 1_000L; timerClock = System.currentTimeMillis() }, Modifier.weight(1f), secondary = true)
@@ -130,18 +133,21 @@ fun WorkoutScreen(
         } else {
             items(launch.exercises, key = { it.link.id }) { detail ->
                 val exerciseSets = sets.filter { it.exerciseId == detail.exercise.id }.sortedBy { it.setNumber }
-                Box(Modifier.animateItem()) { ExerciseCard(detail, exerciseSets, onUpdateSet) { pendingRemoval = it } }
+                Box(Modifier.animateItem()) { ExerciseCard(detail, exerciseSets, launch.exercises.size > 1, onUpdateSet, launch.previous[detail.exercise.id], timerSeconds, { seconds ->
+                    timerClock = System.currentTimeMillis()
+                    timerEndMillis = timerClock + seconds * 1000L
+                }) { pendingRemoval = it } }
             }
             item {
-                SystemButton("+ ADD EXERCISE", { showAddExercise = true }, Modifier.fillMaxWidth(), secondary = true)
+                SystemButton("Add exercise", { showAddExercise = true }, Modifier.fillMaxWidth(), secondary = true)
             }
         }
         item {
-            SystemButton("COMPLETE QUEST", onComplete, Modifier.fillMaxWidth(), enabled = requiredComplete)
+            SystemButton("Complete quest", onComplete, Modifier.fillMaxWidth(), enabled = requiredComplete)
             AnimatedVisibility(!requiredComplete) {
                 Text(
-                    if (launch.template.isRecovery) "Complete all safe recovery objectives to close the protocol." else "Complete every working set to unlock the quest reward.",
-                    Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, color = TextSecondary,
+                    if (launch.template.isRecovery) "Complete all safe recovery objectives to close the protocol." else "Log each set to finish this quest.",
+                    Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = TextSecondary,
                 )
             }
         }
@@ -162,16 +168,20 @@ fun WorkoutScreen(
 private fun ExerciseCard(
     detail: WorkoutExerciseDetail,
     sets: List<WorkoutSetEntity>,
+    canRemove: Boolean,
     onUpdateSet: (WorkoutSetEntity, Double, Int, Boolean) -> Unit,
+    previous: String?,
+    timerSeconds: Int,
+    setTimer: (Int) -> Unit,
     onRemove: (WorkoutExerciseDetail) -> Unit,
 ) {
     val complete = sets.isNotEmpty() && sets.all { it.completed }
     AscendCard(Modifier.fillMaxWidth().animateContentSize(AscendMotion.spatial()), accent = if (complete) EnergyEmerald else EnergyViolet, highlighted = complete) {
-        Text(if (complete) "EXERCISE COMPLETE" else detail.exercise.muscleGroup.uppercase(), style = MaterialTheme.typography.labelSmall, color = if (complete) EnergyEmerald else EnergyViolet)
+        Text(if (complete) "Exercise complete" else detail.exercise.muscleGroup, style = MaterialTheme.typography.labelSmall, color = if (complete) EnergyEmerald else EnergyViolet)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(detail.exercise.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = { onRemove(detail) }) { Icon(Icons.Outlined.DeleteOutline, "Remove ${detail.exercise.name}", tint = TextTertiary, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = { onRemove(detail) }, enabled = canRemove) { Icon(Icons.Outlined.DeleteOutline, "Remove ${detail.exercise.name}", tint = TextTertiary, modifier = Modifier.size(20.dp)) }
         }
         val timed = detail.link.durationSeconds > 0
         Text(if (timed) "${detail.link.durationSeconds / 60} min · Timed cardio · Choose a comfortable pace" else "${sets.size} ${if (sets.size == 1) "set" else "sets"} · ${detail.link.minReps}–${detail.link.maxReps} reps", style = MaterialTheme.typography.bodySmall, color = EnergyCyan)
@@ -179,19 +189,31 @@ private fun ExerciseCard(
         if (timed) {
             sets.forEach { set -> TimedSetRow(set, onUpdateSet) }
         } else {
-        Row(Modifier.fillMaxWidth()) {
-            Text("SET", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-            Text("KG", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-            Spacer(Modifier.width(8.dp))
-            Text("REPS", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-            Spacer(Modifier.width(52.dp))
-        }
-        sets.forEach { set -> SetInputRow(set, onUpdateSet) }
-        if (sets.isNotEmpty() && sets.all { it.completed && it.reps >= detail.link.maxReps }) {
-            Spacer(Modifier.height(8.dp))
-            Text("TARGET REPS REACHED", style = MaterialTheme.typography.labelMedium, color = EnergyEmerald)
-            Text("Every set reached the target. Review your recent training in Progress before deciding on the next load.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-        }
+            previous?.let {
+                Text(it, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+            }
+            val rest = TrainingGuide.restSeconds(detail.exercise.muscleGroup, detail.link.minReps)
+            Text(TrainingGuide.cue(detail.exercise.name, detail.exercise.muscleGroup), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ setTimer(if (timerSeconds > 0) 0 else rest) }) {
+                    Text(if (timerSeconds > 0) "Stop · %d:%02d".format(timerSeconds / 60, timerSeconds % 60) else "Rest ${rest}s")
+                }
+                if (timerSeconds > 0) TextButton({ setTimer(timerSeconds + 15) }) { Text("+15 s") }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Text("Set", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Text("KG", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Spacer(Modifier.width(8.dp))
+                Text("REPS", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Spacer(Modifier.width(52.dp))
+            }
+            sets.forEach { set -> SetInputRow(set, onUpdateSet) }
+            if (sets.isNotEmpty() && sets.all { it.completed && it.reps >= detail.link.maxReps }) {
+                Spacer(Modifier.height(8.dp))
+                Text("Top of range", style = MaterialTheme.typography.labelMedium, color = EnergyEmerald)
+                Text("If you reached this range with good form twice in a row, try the smallest load increase next time. Otherwise repeat this load.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            }
         }
     }
 }
@@ -219,8 +241,8 @@ private fun AddExerciseDialog(onDismiss: () -> Unit, onAdd: (NewExerciseInput) -
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Surface(shape = AngularShape, color = DeepSurface, border = androidx.compose.foundation.BorderStroke(1.dp, EnergyViolet)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("ADD EXERCISE", style = MaterialTheme.typography.titleLarge)
-                AscendTextField(name, { name = it.take(80) }, "EXERCISE NAME")
+                Text("Add exercise", style = MaterialTheme.typography.titleLarge)
+                AscendTextField(name, { name = it.take(80) }, "Exercise name")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AscendTextField(sets, { sets = it.filter(Char::isDigit).take(2) }, "SETS", true, Modifier.weight(1f))
                     AscendTextField(minReps, { minReps = it.filter(Char::isDigit).take(3) }, "MIN", true, Modifier.weight(1f))

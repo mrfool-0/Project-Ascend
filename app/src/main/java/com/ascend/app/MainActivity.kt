@@ -179,24 +179,6 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
     }
 
     Box(Modifier.fillMaxSize().background(Void)) {
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    colors = listOf(EnergyViolet.copy(alpha = .105f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(930f, 30f),
-                    radius = 820f,
-                ),
-            ),
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    colors = listOf(EnergyCyan.copy(alpha = .045f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(30f, 1500f),
-                    radius = 900f,
-                ),
-            ),
-        )
         Scaffold(
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHost) },
@@ -278,43 +260,40 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
 @Composable
 private fun AscendBottomBar(currentRoute: String?, onSelect: (MainDestination) -> Unit) {
     Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .shadow(24.dp, RoundedCornerShape(25.dp), ambientColor = Color.Black.copy(.4f), spotColor = Color.Black.copy(.55f))
-                .clip(RoundedCornerShape(25.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(GlassSurface)
-                .border(.75.dp, Hairline.copy(.9f), RoundedCornerShape(25.dp))
-                .padding(6.dp).selectableGroup(),
+                .border(.75.dp, Hairline.copy(.9f), RoundedCornerShape(16.dp))
+                .padding(4.dp).selectableGroup(),
                 // Expose tab selection to TalkBack, keyboard and switch-access users.
                 // The visual highlight and semantic selected state share the same source.
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             MainDestination.entries.forEach { destination ->
                 val selected = currentRoute == destination.route
-                val scale by animateFloatAsState(if (selected) 1f else .94f, spring(stiffness = 500f, dampingRatio = .78f), label = "${destination.route}_scale")
                 val tint by animateColorAsState(if (selected) EnergyCyan else TextTertiary, tween(180), label = "tab tint")
-                val background by animateColorAsState(if (selected) EnergyViolet.copy(.15f) else Color.Transparent, tween(220), label = "tab surface")
+                val background by animateColorAsState(if (selected) RaisedSurface else Color.Transparent, tween(220), label = "tab surface")
                 Column(
                     Modifier
                         .weight(1f)
-                        .height(58.dp)
-                        .clip(RoundedCornerShape(19.dp))
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(background)
                         .selectable(selected = selected, role = Role.Tab) { onSelect(destination) }
-                        .graphicsLayer { scaleX = scale; scaleY = scale },
+                        ,
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (selected) Box(Modifier.size(32.dp).background(EnergyCyan.copy(.055f), CircleShape))
-                        if (destination == MainDestination.SYSTEM) SystemAvatar(size = 25.dp)
-                        else Icon(destination.icon, destination.label, Modifier.size(22.dp), tint = tint)
+                        if (destination == MainDestination.SYSTEM) SystemAvatar(size = 24.dp)
+                        else Icon(destination.icon, null, Modifier.size(22.dp), tint = tint)
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(destination.label.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelSmall, color = tint)
+                    Text(destination.label.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = tint)
                 }
             }
         }

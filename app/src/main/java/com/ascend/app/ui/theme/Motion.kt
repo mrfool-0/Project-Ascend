@@ -21,7 +21,7 @@ object AscendMotion {
     const val Enter = 360
     const val Exit = 180
     const val QuestEntry = 1_160
-    fun <T> spatial() = spring<T>(dampingRatio = .86f, stiffness = 420f)
+    fun <T> spatial() = tween<T>(160, easing = FastOutSlowInEasing)
 }
 
 val LocalMotionEnabled = staticCompositionLocalOf { true }
@@ -55,6 +55,6 @@ fun Modifier.reveal(index: Int = 0): Modifier = composed {
     }
     graphicsLayer {
         alpha = progress.value
-        translationY = 12.dp.toPx() * (1f - progress.value)
+        translationY = 6.dp.toPx() * (1f - progress.value)
     }
 }

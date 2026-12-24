@@ -14,9 +14,9 @@ enum class Equipment { FULL_GYM, DUMBBELLS, HOME_GYM, BODYWEIGHT }
 enum class DietPreference { VEGETARIAN, EGGETARIAN, NON_VEGETARIAN, VEGAN, CUSTOM }
 enum class TrainingTime { MORNING, AFTERNOON, EVENING, CUSTOM }
 enum class TrainingSplit(val displayName: String, val description: String) {
-    AUTO("AUTO", "Frequency-optimized weekly architecture"),
-    FULL_BODY("FULL BODY", "Every training day covers the complete body"),
-    PUSH_PULL_LEGS("PUSH / PULL / LEGS", "Movement-pattern rotation with balanced volume"),
+    AUTO("AUTO", "Match the split to your training days and focus"),
+    FULL_BODY("FULL BODY", "Combine upper and lower body in each session"),
+    PUSH_PULL_LEGS("PUSH / PULL / LEGS", "Separate pressing, pulling and leg work"),
     UPPER_LOWER("UPPER / LOWER", "Alternating upper and lower body sessions"),
 }
 enum class FocusArea { FULL_BODY, CHEST, BACK, SHOULDERS, ARMS, CORE, GLUTES, LEGS, ENDURANCE, MOBILITY }

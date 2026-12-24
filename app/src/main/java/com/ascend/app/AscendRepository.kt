@@ -45,6 +45,12 @@ data class OnboardingProfile(
     val googleAccountEmail: String? = null,
     val manualTargets: NutritionCalculation? = null,
     val sessionMinutes: Int = 45,
+    val trainingPreferences: TrainingPreferences = TrainingPreferences(),
+)
+
+fun OnboardingProfile.plan() = CustomPlanEngine.generate(
+    workoutFrequency, workoutDays, focusAreas, injuries, equipment, experience, objective,
+    trainingSplit, sessionMinutes, trainingPreferences,
 )
 
 data class NutritionTotals(
@@ -67,6 +73,7 @@ data class DashboardState(
     val workoutHistory: List<WorkoutSessionEntity> = emptyList(),
     val dailySummaries: List<DailySummaryEntity> = emptyList(),
     val questCompletions: Set<String> = emptySet(),
+    val trainingPaused: Boolean = false,
 )
 
 data class WorkoutLaunch(
@@ -74,6 +81,7 @@ data class WorkoutLaunch(
     val template: WorkoutTemplateEntity,
     val exercises: List<WorkoutExerciseDetail>,
     val sets: List<WorkoutSetEntity>,
+    val previous: Map<String, String> = emptyMap(),
 )
 
 private data class DashboardCore(
@@ -142,7 +150,7 @@ class AscendRepository(
                 nutrition = totals,
                 waterMl = statsState.summaries.firstOrNull { it.localDate == today.toString() }?.waterMl ?: 0,
                 habits = scheduledHabits,
-                habitCompletions = coreState.completions.filter { completion -> completion.completed && coreState.habits.any { it.id == completion.habitId } }.map { it.habitId }.toSet(),
+                habitCompletions = coreState.completions.filter { completion -> completion.completed && scheduledHabits.any { it.id == completion.habitId } }.map { it.habitId }.toSet(),
                 weights = statsState.weights,
                 level = LevelEngine.fromLifetimeXp(statsState.xp),
                 lifetimeXp = statsState.xp,
@@ -152,8 +160,9 @@ class AscendRepository(
                 dailySummaries = statsState.summaries,
             )
         }
-        return combine(base, dao.observeQuestCompletions(today.toString())) { state, completions ->
-            state.copy(questCompletions = completions.map { it.questId }.toSet())
+        return combine(base, dao.observeQuestCompletions(today.toString()), dao.observeTemplates(), dao.observeDayOverrides()) { state, completions, templates, overrides ->
+            val day = TrainingSchedule.resolve(state.profile, templates, overrides, state.workoutHistory, today)
+            state.copy(questCompletions = completions.map { it.questId }.toSet(), trainingPaused = day.template?.name == TrainingGuide.PAUSED)
         }
     }
 
@@ -167,38 +176,46 @@ class AscendRepository(
         require(input.futureVision.isNotBlank() && input.coreReason.isNotBlank() && input.minimumPromise.isNotBlank()) { "Complete the mindset calibration" }
         require(input.targetWeightKg in 25.0..400.0) { "Target weight is outside the supported range" }
         require(NutritionTargetRules.isValid(targets.calories, targets.proteinGrams, targets.carbohydrateGrams, targets.fatGrams, targets.waterMl)) { "Nutrition targets are outside supported ranges or do not align with macro energy" }
-        dao.upsertProfile(
-            UserProfileEntity(
-                displayName = input.name.trim(), birthDate = input.birthDate.toString(), heightCm = input.heightCm,
-                currentWeightKg = input.weightKg, targetWeightKg = input.targetWeightKg,
-                biologicalSex = input.sex.name, unitSystem = input.units.name, objective = input.objective.name,
-                activityLevel = input.activity.name, experience = input.experience.name, equipment = input.equipment.name,
-                dietPreference = input.diet.name, trainingTime = input.trainingTime.name,
-                focusAreas = FocusRules.normalize(input.focusAreas).joinToString(",") { it.name },
-                injuries = input.injuries.joinToString(",") { it.name }, injuryNotes = input.injuryNotes.trim(),
-                workoutFrequency = input.workoutFrequency, trainingSplit = input.trainingSplit.name,
-                workoutDays = input.workoutDays.sortedBy { it.value }.joinToString(",") { it.value.toString() },
-                futureVision = input.futureVision.trim(), coreReason = input.coreReason.trim(),
-                minimumPromise = input.minimumPromise.trim(), googleAccountEmail = input.googleAccountEmail,
-                programStartDate = LocalDate.now().toString(), createdAt = System.currentTimeMillis(),
-                sessionMinutes = input.sessionMinutes,
-            ),
-        )
-        dao.upsertNutritionTarget(
-            NutritionTargetEntity(
-                calories = targets.calories, proteinGrams = targets.proteinGrams,
-                carbohydrateGrams = targets.carbohydrateGrams, fatGrams = targets.fatGrams,
-                waterMl = targets.waterMl, estimatedBmr = estimate.bmr,
-                estimatedMaintenance = estimate.maintenanceCalories, manuallyEdited = input.manualTargets != null,
-            ),
-        )
-        dao.insertWeight(WeightEntryEntity(id(), input.weightKg, LocalDate.now().toString(), System.currentTimeMillis(), "Starting weight"))
-        seedCustomWorkoutProgram(input)
+        val plan = input.plan()
+        database.withTransaction {
+            dao.upsertProfile(
+                UserProfileEntity(
+                    displayName = input.name.trim(), birthDate = input.birthDate.toString(), heightCm = input.heightCm,
+                    currentWeightKg = input.weightKg, targetWeightKg = input.targetWeightKg,
+                    biologicalSex = input.sex.name, unitSystem = input.units.name, objective = input.objective.name,
+                    activityLevel = input.activity.name, experience = input.experience.name, equipment = input.equipment.name,
+                    dietPreference = input.diet.name, trainingTime = input.trainingTime.name,
+                    focusAreas = FocusRules.normalize(input.focusAreas).joinToString(",") { it.name },
+                    injuries = input.injuries.joinToString(",") { it.name }, injuryNotes = input.injuryNotes.trim(),
+                    workoutFrequency = input.workoutFrequency, trainingSplit = input.trainingSplit.name,
+                    workoutDays = input.workoutDays.sortedBy { it.value }.joinToString(",") { it.value.toString() },
+                    futureVision = input.futureVision.trim(), coreReason = input.coreReason.trim(),
+                    minimumPromise = input.minimumPromise.trim(), googleAccountEmail = input.googleAccountEmail,
+                    programStartDate = LocalDate.now().toString(), createdAt = System.currentTimeMillis(),
+                    sessionMinutes = input.sessionMinutes,
+                    liftPriority = input.trainingPreferences.priority.name,
+                    returning = input.trainingPreferences.returning,
+                    avoidedMovements = input.trainingPreferences.avoid.joinToString(",") { it.name },
+                    walkMinutes = input.trainingPreferences.walkMinutes,
+                ),
+            )
+            dao.upsertNutritionTarget(
+                NutritionTargetEntity(
+                    calories = targets.calories, proteinGrams = targets.proteinGrams,
+                    carbohydrateGrams = targets.carbohydrateGrams, fatGrams = targets.fatGrams,
+                    waterMl = targets.waterMl, estimatedBmr = estimate.bmr,
+                    estimatedMaintenance = estimate.maintenanceCalories, manuallyEdited = input.manualTargets != null,
+                ),
+            )
+            dao.insertWeight(WeightEntryEntity(id(), input.weightKg, LocalDate.now().toString(), System.currentTimeMillis(), "Starting weight"))
+            training.installPlan(plan, input.equipment)
+        }
         seedCoreData()
         dao.insertSystemMessage(
             SystemMessageEntity(
                 id(), "SYSTEM",
-                "Player profile synchronized. I built your ${input.workoutFrequency}-day protocol around ${input.focusAreas.joinToString { it.name.lowercase().replace('_', ' ') }}. Ask me about today's training, calories, protein, recovery, or consistency.",
+                if (plan.workouts.all { it.recovery }) "Training is paused. Review your limitations with a clinician before starting. Your other logs are ready."
+                else "Your plan is ready. Ask me what to train today, how to change an exercise or how to move a rest day.",
                 now(),
             ),
         )
@@ -225,7 +242,6 @@ class AscendRepository(
     }
 
     suspend fun seedCoreData() {
-        if (dao.observeTemplates().first().isEmpty()) seedWorkoutProgram()
         if (dao.habitCount() == 0) {
             listOf(
                 HabitEntity(id(), "Read 20 minutes", HabitType.DURATION.name, 20.0, "min", HabitDifficulty.NORMAL.name, "DAILY", createdAt = now()),
@@ -665,14 +681,12 @@ class AscendRepository(
     }
 
     suspend fun startTodayWorkout(date: LocalDate): WorkoutLaunch = workoutMutex.withLock { database.withTransaction {
+        val template = training.day(date).template ?: error("Workout program is unavailable")
+        require(template.name != TrainingGuide.PAUSED) { "Training paused. Review your limits in Training before starting." }
         dao.latestWorkout(date.toString())?.takeIf { it.completedAt == null }?.let { existing ->
             return@withTransaction launchForSession(existing.id) ?: error("Unable to restore workout")
         }
         require(dao.completedWorkout(date.toString()) == null) { "Today's primary quest is already complete" }
-        val profile = dao.observeProfile().first() ?: error("Complete onboarding first")
-        val scheduledDays = profile.workoutDays.split(',').mapNotNull { it.toIntOrNull() }.map { DayOfWeek.of(it) }.toSet()
-        val templateIndex = CustomPlanEngine.templateIndexFor(date, LocalDate.parse(profile.programStartDate), scheduledDays)
-        val template = training.day(date).template ?: error("Workout program is unavailable")
         val exercises = dao.templateExercises(template.id)
         val session = WorkoutSessionEntity(id(), template.id, date.toString(), now())
         val sets = exercises.flatMap { item ->
@@ -681,13 +695,16 @@ class AscendRepository(
             }
         }
         dao.insertWorkoutWithSets(session, sets)
-        WorkoutLaunch(session, template, exercises, sets)
+        WorkoutLaunch(session, template, exercises, sets, training.previousPerformance(date, exercises))
     } }
 
     suspend fun launchForSession(sessionId: String): WorkoutLaunch? {
         val session = dao.workoutSession(sessionId) ?: return null
+        if (session.completedAt == null && training.day(LocalDate.parse(session.localDate)).template?.name == TrainingGuide.PAUSED) return null
         val template = dao.observeTemplates().first().firstOrNull { it.id == session.templateId } ?: return null
-        return WorkoutLaunch(session, template, dao.templateExercises(template.id), dao.observeWorkoutSets(sessionId).first())
+        val details = dao.templateExercises(template.id)
+        return WorkoutLaunch(session, template, details, dao.observeWorkoutSets(sessionId).first(),
+            training.previousPerformance(LocalDate.parse(session.localDate), details))
     }
 
     suspend fun updateSet(set: WorkoutSetEntity, weightKg: Double, reps: Int, completed: Boolean): Boolean {
@@ -711,25 +728,12 @@ class AscendRepository(
     }
 
     suspend fun addWorkoutExercise(launch: WorkoutLaunch, name: String, targetSets: Int, minReps: Int, maxReps: Int) {
-        require(WorkoutInputRules.isValidExercise(name, targetSets, minReps, maxReps)) { "Use a 2–80 character name, 1–10 sets and 1–100 reps" }
-        val exerciseId = "custom_${id()}"
-        val exercise = ExerciseEntity(exerciseId, name.trim(), "Custom", "CUSTOM")
-        dao.upsertExercises(listOf(exercise))
-        dao.upsertWorkoutExercises(
-            listOf(
-                WorkoutExerciseEntity(
-                    id(), launch.template.id, exerciseId, launch.exercises.size,
-                    targetSets, minReps, maxReps,
-                ),
-            ),
-        )
-        dao.upsertWorkoutSets((1..targetSets).map { number -> WorkoutSetEntity(id(), launch.session.id, exerciseId, number, 0.0, 0, false) })
+        training.editExercise(launch.template.id, null, name, targetSets, minReps, maxReps, sessionId = launch.session.id)
     }
 
     suspend fun removeWorkoutExercise(launch: WorkoutLaunch, detail: WorkoutExerciseDetail) {
-        dao.deleteSessionExerciseSets(launch.session.id, detail.exercise.id)
-        dao.deleteWorkoutExercise(detail.link.id)
-        dao.deleteXp(XpSourceType.EXERCISE.name, "${launch.template.id}:${detail.exercise.id}", LocalDate.parse(launch.session.localDate).toString())
+        training.editExercise(launch.template.id, detail.link.id, detail.exercise.name,
+            detail.link.targetSets, detail.link.minReps, detail.link.maxReps, remove = true, sessionId = launch.session.id)
     }
 
     suspend fun completeWorkout(launch: WorkoutLaunch) {
@@ -834,7 +838,7 @@ class AscendRepository(
         val end = minOf(date, start.plusDays(6))
         val summaries = dao.dailySummariesBetween(start.toString(), end.toString())
         val target = dao.observeNutritionTarget().first() ?: return
-        val plannedWorkouts = dao.observeProfile().first()?.workoutFrequency ?: 6
+        val plannedWorkouts = dao.observeTemplates().first().count { it.active && !it.isRecovery }
         val protocolCount = dao.completedTrainingCountBetween(
             start.toString(),
             end.toString(),
@@ -842,59 +846,9 @@ class AscendRepository(
         val calorieDays = summaries.count { it.calories.toDouble() / target.calories in .9..1.1 }
         val elapsedDays = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1
         val adherence = summaries.sumOf { it.completionPercent }.toDouble() / (elapsedDays * 100.0)
-        syncObjectiveXp(XpSourceType.QUEST, "weekly_iron", start, protocolCount >= plannedWorkouts, 400, "Scheduled protocol week")
+        syncObjectiveXp(XpSourceType.QUEST, "weekly_iron", start, plannedWorkouts > 0 && protocolCount >= plannedWorkouts, 400, "Scheduled protocol week")
         syncObjectiveXp(XpSourceType.QUEST, "weekly_nutrition", start, calorieDays >= 5, 250, "Nutrition Control")
         syncObjectiveXp(XpSourceType.QUEST, "weekly_consistency", start, elapsedDays >= 5 && adherence >= .8, 250, "Weekly Consistency")
-    }
-
-    private suspend fun seedWorkoutProgram() {
-        seedPlan(
-            CustomPlanEngine.generate(
-                frequency = 6,
-                workoutDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
-                focusAreas = setOf(FocusArea.CHEST, FocusArea.BACK, FocusArea.LEGS),
-                injuries = setOf(InjuryArea.NONE),
-                equipment = Equipment.FULL_GYM,
-                experience = Experience.INTERMEDIATE,
-            ),
-            Equipment.FULL_GYM,
-        )
-    }
-
-    private suspend fun seedCustomWorkoutProgram(input: OnboardingProfile) {
-        seedPlan(
-            CustomPlanEngine.generate(
-                input.workoutFrequency, input.workoutDays, input.focusAreas,
-                input.injuries, input.equipment, input.experience, input.objective, input.trainingSplit, input.sessionMinutes,
-            ),
-            input.equipment,
-        )
-    }
-
-    private suspend fun seedPlan(plan: CustomPlan, equipment: Equipment) {
-        plan.workouts.forEachIndexed { index, workout ->
-            val templateId = "template_$index"
-            dao.upsertTemplates(
-                listOf(
-                    WorkoutTemplateEntity(
-                        templateId, workout.name, index,
-                        if (workout.recovery) AscendConfig.RECOVERY_XP else AscendConfig.WORKOUT_XP,
-                        workout.estimatedMinutes, workout.recovery,
-                    ),
-                ),
-            )
-            val exercises = workout.exercises.map { item ->
-                ExerciseEntity(slug(item.name), item.name, item.muscleGroup, equipment.name)
-            }
-            if (exercises.isNotEmpty()) dao.upsertExercises(exercises)
-            val links = workout.exercises.mapIndexed { itemIndex, item ->
-                WorkoutExerciseEntity(
-                    "${templateId}_${slug(item.name)}", templateId, slug(item.name), itemIndex,
-                    item.sets, item.minReps, item.maxReps,
-                )
-            }
-            if (links.isNotEmpty()) dao.upsertWorkoutExercises(links)
-        }
     }
 
     private fun commonFoods(): List<FoodEntity> {
@@ -1015,7 +969,7 @@ class AscendRepository(
         QuestEntity("daily_protein", "PROTEIN QUEST", "Reach your configured protein target", QuestType.DAILY.name, QuestCategory.NUTRITION.name, 1.0, 40),
         QuestEntity("daily_water", "HYDRATION QUEST", "Reach your hydration target", QuestType.DAILY.name, QuestCategory.HYDRATION.name, 1.0, 30),
         QuestEntity("daily_discipline", "DISCIPLINE QUEST", "Complete 80% of planned habits", QuestType.DAILY.name, QuestCategory.DISCIPLINE.name, .8, 50),
-        QuestEntity("weekly_iron", "PROTOCOL WEEK", "Complete all $plannedWorkouts scheduled training or clearance sessions", QuestType.WEEKLY.name, QuestCategory.TRAINING.name, plannedWorkouts.toDouble(), 400),
+        QuestEntity("weekly_iron", "PROTOCOL WEEK", "Complete all scheduled strength sessions this week", QuestType.WEEKLY.name, QuestCategory.TRAINING.name, plannedWorkouts.toDouble(), 400),
         QuestEntity("weekly_nutrition", "NUTRITION CONTROL", "Hit calorie goal on five days", QuestType.WEEKLY.name, QuestCategory.NUTRITION.name, 5.0, 250),
         QuestEntity("weekly_consistency", "CONSISTENCY", "Average at least 80% across daily core objectives", QuestType.WEEKLY.name, QuestCategory.CONSISTENCY.name, .8, 250),
     )

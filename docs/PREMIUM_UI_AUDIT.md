@@ -1,4 +1,24 @@
-# ASCEND 1.7 — interface and interaction audit
+# ASCEND 1.10.0 interface review
+
+The starting screen repeated status labels and borders while the week and exercise editor were hard to find. The new layout puts the next session and the seven-day schedule together. Graphite surfaces, white lettering and cyan markings carry through setup, training and logging. The hooded SYSTEM avatar and short quest-entry effect retain the game's identity.
+
+| Review | Changes |
+| --- | --- |
+| Spacing | The main screen edges use 24 dp. The full-screen plan editor scrolls above its navigation controls. |
+| Color | Neutral surfaces replace washes and outlined highlights. Cyan marks training, green marks completion and amber identifies constraints. |
+| Icons | Today’s food, water and habit totals use direct labels. Action icons keep their descriptions, including the date on each swap button. |
+| Copy | Plain questions explain what choices change. The SYSTEM confirmation shows the proposed action and expiry. |
+| Type | Manrope carries titles and body text. Compact monospaced labels help align dates, times and set counts. |
+| Layout | The four-step editor separates goals, health, schedule and review. Home links directly to Training. |
+| Details | Over-budget warnings cover previously saved and manually edited plans. Exercise edits expose position, alternatives and rep ranges. |
+| Visuals | The week strip shows today, training and completed days. Weekday duration bars, the primary muscle set chart and the labeled macro chart use player inputs. |
+| Motion | Short press transitions replace spring effects. The setup flow can skip its slide and initialization delay. |
+
+Checked onboarding, report, Home, Training, the full-screen editor and set logging on an API 37 emulator. Examples used test profiles. No generated artwork was needed. The Android test dependency pins Espresso 3.7.0 for [API 37 compatibility](https://github.com/android/android-test/issues/2507). See [Compose accessibility defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults) for control sizing.
+
+Review method adapted from [Unslop by Damir Sokolovsky](https://heydamir.design/unslop) ([@heydamir](https://x.com/heydamir)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This review applies it to native Compose screens.
+
+## Historical release 1.7
 
 Reviewed 8 September 2026. This is a native Android/Compose refinement, not a web port or a production-security certification.
 

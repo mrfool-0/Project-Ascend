@@ -57,7 +57,7 @@ fun HabitsScreen(
         item {
             ScreenHeader(
                 title = "Habits",
-                subtitle = "Small actions, repeated",
+                subtitle = "Daily checklist",
                 trailing = {
                     FilledIconButton(onClick = { showCreate = true }) { Icon(Icons.Outlined.Add, "Create habit") }
                 },
@@ -70,9 +70,9 @@ fun HabitsScreen(
                     StatusPill(if (planned == 0) "No habits today" else "$completed of $planned", if (completed == planned && planned > 0) EnergyEmerald else EnergyCyan)
                 }
                 Spacer(Modifier.height(16.dp))
-                MacroProgressBar("Today's rhythm", completed, planned.coerceAtLeast(1), "", EnergyEmerald)
+                if (planned > 0) MacroProgressBar("Today", completed, planned, "", EnergyEmerald)
                 Spacer(Modifier.height(9.dp))
-                Text("Aim for repeatable, not perfect. Daily habit XP is capped at 75.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("Earn up to 75 XP a day from habits.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }
         item { SectionHeader("Your habits", "${allHabits.size} active") }
@@ -108,7 +108,7 @@ private fun HabitPanel(habit: HabitEntity, scheduled: Boolean, complete: Boolean
         onClick = { if (scheduled) onToggle(!complete) },
         enabled = true,
     ) {
-        Row(Modifier.padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
                 checked = complete,
                 onCheckedChange = { if (scheduled) onToggle(it) },
@@ -210,5 +210,4 @@ fun <T : Enum<T>> EnumDropdown(values: List<T>, selected: T, onSelect: (T) -> Un
     }
 }
 
-private fun String.readable() = lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
 private fun Double.clean() = if (this % 1.0 == 0.0) toInt().toString() else "%.1f".format(this)

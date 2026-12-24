@@ -10,6 +10,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ascend.app.core.database.*
 import com.ascend.app.ui.components.QuestLaunchOverlay
 import com.ascend.app.ui.screens.WorkoutScreen
+import com.ascend.app.ui.screens.TrainingPlanScreen
+import com.ascend.app.ui.screens.OnboardingScreen
+import com.ascend.app.domain.Avoid
+import com.ascend.app.domain.LiftPriority
 import com.ascend.app.ui.screens.HabitsScreen
 import com.ascend.app.ui.theme.*
 import org.junit.Assert.*
@@ -28,6 +32,96 @@ class WorkoutRegressionTest {
     private val detail = WorkoutExerciseDetail(link, exercise)
     private val initialSet = WorkoutSetEntity("qa_set", session.id, exercise.id, 1, 0.0, 0, false)
     private val launch = WorkoutLaunch(session, template, listOf(detail), listOf(initialSet))
+
+    @Test fun firstRunBuildsTheRequestedWeekBeforeOptingForOfflineMode() {
+        var result: OnboardingProfile? = null
+        ui.setContent {
+            AscendTheme {
+                CompositionLocalProvider(LocalMotionEnabled provides false) {
+                    OnboardingScreen { result = it }
+                }
+            }
+        }
+        fun next(label: String = "Continue") {
+            ui.onNodeWithText(label).performClick()
+            ui.waitForIdle()
+        }
+        capture("setup-start")
+        next("Begin player creation")
+        ui.onNodeWithText("Imperial").performClick()
+        ui.onNodeWithText("165.35").assertExists()
+        ui.onNodeWithText("Metric").performClick()
+        ui.onAllNodes(hasSetTextAction())[0].performTextInput("TEST")
+        next()
+        next()
+        ui.onNodeWithText("Full body selected").assertIsDisplayed()
+        next()
+        next()
+        next()
+        ui.onNodeWithText("Build a routine").performScrollTo().performClick()
+        next()
+        ui.onNodeWithText("Dumbbells").performClick()
+        ui.onNodeWithText("30 min").performScrollTo().performClick()
+        next()
+        ui.onNodeWithText("4").performClick()
+        next()
+        ui.onNodeWithText("Days selected · 4 / 4").assertIsDisplayed()
+        next()
+        next()
+        next()
+        listOf("Move with control", "Play longer outdoors", "Walk to the park").forEachIndexed { i, answer ->
+            ui.onAllNodes(hasSetTextAction())[i].performScrollTo().performTextInput(answer)
+        }
+        next()
+        next("Generate report")
+        ui.onNodeWithText("Your training plan").assertIsDisplayed()
+        capture("setup-report")
+        ui.onNodeWithText("How to train").performScrollTo().assertIsDisplayed()
+        next("Initialize")
+        next("Secure progress")
+        ui.onNodeWithText("Continue offline").performScrollTo().performClick()
+        ui.runOnIdle {
+            val profile = requireNotNull(result)
+            assertEquals("TEST", profile.name)
+            assertEquals(LiftPriority.PRACTICE, profile.trainingPreferences.priority)
+            assertEquals(4, profile.workoutDays.size)
+            assertEquals(30, profile.sessionMinutes)
+            assertTrue(profile.plan().workouts.all { it.estimatedMinutes <= 30 })
+        }
+    }
+
+    @Test fun programEditorPreviewsBeforeSavingAndPreservesSelectionsAcrossSteps() {
+        val profile = UserProfileEntity(displayName = "TEST", birthDate = "2000-01-01", heightCm = 175.0,
+            currentWeightKg = 75.0, targetWeightKg = 75.0, biologicalSex = "MALE", unitSystem = "METRIC",
+            objective = "MUSCLE_GAIN", activityLevel = "MODERATE", experience = "INTERMEDIATE", equipment = "DUMBBELLS",
+            dietPreference = "BALANCED", trainingTime = "EVENING", focusAreas = "FULL_BODY",
+            programStartDate = "2026-09-07", createdAt = 0L)
+        var saved: ProgramSettings? = null
+        ui.setContent { AscendTheme {
+            TrainingPlanScreen(profile, emptyList(), listOf(template), listOf(link), listOf(exercise), false,
+                {}, {}, { saved = it }, { _, _ -> }, {})
+        } }
+        ui.onNodeWithText("Customize plan").performScrollTo().performClick()
+        ui.onNodeWithText("Lift heavier").performScrollTo().performClick()
+        ui.onNodeWithText("Overhead lifts").performScrollTo().performClick()
+        ui.onNodeWithText("10 min").performScrollTo().performClick()
+        ui.onNodeWithText("Continue").performClick()
+        ui.onNodeWithText("Health & limits").assertIsDisplayed()
+        ui.onNodeWithText("Continue").performClick()
+        ui.onNodeWithText("60 min").performScrollTo().performClick()
+        ui.onNodeWithText("Generate preview").performClick()
+        ui.onNodeWithText("Review your week").assertIsDisplayed()
+        ui.onNodeWithText("How to train").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle { assertNull(saved) }
+        ui.onNodeWithText("Save plan").performClick()
+        ui.runOnIdle {
+            val result = requireNotNull(saved)
+            assertEquals(60, result.minutes)
+            assertEquals(LiftPriority.STRENGTH, result.preferences?.priority)
+            assertEquals(setOf(Avoid.OVERHEAD), result.preferences?.avoid)
+            assertEquals(10, result.preferences?.walkMinutes)
+        }
+    }
 
     @Test fun habitRemovalWorksEvenOnAnOffDayAndRequiresConfirmation() {
         val habit = HabitEntity("habit", "Treadmill habit", "DURATION", 10.0, "min", "NORMAL", "WEEKDAYS", createdAt = 0L)
@@ -69,7 +163,7 @@ class WorkoutRegressionTest {
         ui.runOnIdle { assertEquals(0.0, set.weightKg, 0.0); assertEquals(12, set.reps); assertTrue(set.completed) }
         ui.onNodeWithContentDescription("Set 1 weight in kilograms").assertIsNotEnabled()
         ui.onNodeWithContentDescription("Set 1 repetitions").assertIsNotEnabled()
-        ui.onNodeWithText("COMPLETE QUEST").performScrollTo().assertIsEnabled()
+        ui.onNodeWithText("Complete quest").performScrollTo().assertIsEnabled()
         capture("workout-logging")
         ui.onNodeWithContentDescription("Unlock set 1 to edit").performScrollTo().performClick()
         ui.onNodeWithContentDescription("Set 1 repetitions").assertIsEnabled()
@@ -77,7 +171,9 @@ class WorkoutRegressionTest {
 
     @Test fun exerciseRemovalRequiresConfirmationAndCancelPreservesIt() {
         var removed = false
-        ui.setContent { AscendTheme { WorkoutScreen(launch, listOf(initialSet), {}, { _, _, _, _ -> }, {}, { removed = true }, {}) } }
+        val second = WorkoutExerciseDetail(link.copy(id = "curl-link", exerciseId = "curl"), exercise.copy(id = "curl", name = "Curl"))
+        ui.setContent { AscendTheme { WorkoutScreen(launch.copy(exercises = listOf(detail, second)), listOf(initialSet),
+            {}, { _, _, _, _ -> }, {}, { removed = true }, {}) } }
         ui.onNodeWithContentDescription("Remove Cable row").performClick()
         ui.onNodeWithText("Remove exercise?").assertIsDisplayed()
         ui.onNodeWithText("Keep exercise").performClick()

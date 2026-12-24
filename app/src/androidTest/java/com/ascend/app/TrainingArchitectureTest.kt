@@ -31,6 +31,102 @@ class TrainingArchitectureTest {
     }
     private fun repository(db: AscendDatabase) = AscendRepository(db, UserPreferences(context), GoogleProgressService(context), SystemAiService(context))
 
+    @Test fun savedPlanMatchesPreviewAndProgressionSurvivesRebuildAndReorder() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AscendDatabase::class.java).build()
+        try {
+            seed(db)
+            val dao = db.dao()
+            val store = TrainingStore(db)
+            val preferences = TrainingPreferences(LiftPriority.STRENGTH, true, setOf(Avoid.OVERHEAD), 10)
+            val settings = ProgramSettings(setOf(monday.dayOfWeek, monday.plusDays(2).dayOfWeek, monday.plusDays(4).dayOfWeek),
+                setOf(FocusArea.FULL_BODY), TrainingSplit.FULL_BODY, Equipment.DUMBBELLS, Experience.INTERMEDIATE,
+                Objective.MUSCLE_GAIN, 45, preferences, setOf(InjuryArea.NONE), "Review in two weeks")
+            val preview = settings.preview(profile())
+            store.rebuild(settings)
+            val saved = requireNotNull(dao.observeProfile().first())
+            assertEquals(preferences, saved.trainingPreferences())
+            assertEquals("Review in two weeks", saved.injuryNotes)
+            val active = dao.observeTemplates().first().filter { it.active }.sortedBy { it.rotationIndex }
+            assertEquals(preview.workouts.map { it.estimatedMinutes }, active.map { it.estimatedMinutes })
+            active.forEachIndexed { i, template ->
+                val rows = dao.templateExercises(template.id)
+                assertEquals(preview.workouts[i].exercises, rows.map { (link, exercise) ->
+                    PlannedExercise(exercise.name, exercise.muscleGroup, link.targetSets, link.minReps, link.maxReps, link.durationSeconds)
+                })
+            }
+            val template = active.first()
+            val (link, exercise) = dao.templateExercises(template.id).first()
+            for (week in 1L..2L) {
+                val session = WorkoutSessionEntity("s$week", template.id, monday.minusWeeks(week).toString(), 1L, completedAt = 2L)
+                dao.insertWorkoutWithSets(session, (1..link.targetSets).map {
+                    WorkoutSetEntity("set-$week-$it", session.id, exercise.id, it, 12.5, link.maxReps, true, 2L)
+                })
+            }
+            store.rebuild(settings)
+            val rebuilt = dao.observeTemplates().first().single { it.active && it.rotationIndex == 0 }
+            val details = dao.templateExercises(rebuilt.id)
+            val newId = details.first().exercise.id
+            assertNotEquals(exercise.id, newId)
+            val last = store.previousPerformance(monday, details)
+            assertEquals(setOf(newId), last.keys)
+            assertTrue(last.getValue(newId).contains("12.5 kg"))
+            assertTrue(last.getValue(newId).contains("Top of range twice"))
+            store.editExercise(rebuilt.id, details.first().link.id, exercise.name, 3, 8, 12, position = 1)
+            val edited = dao.observeTemplates().first().single { it.active && it.rotationIndex == 0 }
+            val moved = dao.templateExercises(edited.id)[1]
+            assertEquals(exercise.name, moved.exercise.name)
+            assertEquals(3, moved.link.targetSets)
+            assertEquals(link.targetSets, dao.templateExercises(template.id).first().link.targetSets)
+        } finally { db.close() }
+    }
+
+    @Test fun aPausedPlanCannotResumeAnEarlierSessionOrTriggerWorkoutReminders() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AscendDatabase::class.java).build()
+        try {
+            seed(db)
+            val repo = repository(db)
+            val current = repo.startTodayWorkout(monday)
+            repo.training.rebuild(ProgramSettings(setOf(monday.dayOfWeek, monday.plusDays(3).dayOfWeek),
+                setOf(FocusArea.FULL_BODY), TrainingSplit.AUTO, Equipment.BODYWEIGHT, Experience.BEGINNER,
+                Objective.GENERAL_HEALTH, 30, limitations = setOf(InjuryArea.CARDIOVASCULAR)))
+            val state = repo.dashboard(monday).first()
+            assertTrue(state.trainingPaused)
+            assertTrue(runCatching { repo.startTodayWorkout(monday) }.isFailure)
+            assertNotNull(db.dao().workoutSession(current.session.id))
+            val quest = QuestEntity("daily_workout", "Workout", "", "DAILY", "TRAINING", 1.0, 200)
+            assertTrue(QuestStatus.pending(state, listOf(quest), monday).isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun inSessionChangesPreservePriorPrescriptionsSetsAndEarnedXp() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AscendDatabase::class.java).build()
+        try {
+            seed(db)
+            val repo = repository(db)
+            val dao = db.dao()
+            val launch = repo.startTodayWorkout(monday)
+            launch.sets.forEach { repo.updateSet(it, 8.0, 10, true) }
+            val earned = dao.observeLifetimeXp().first()
+            assertTrue(earned > 0)
+            repo.addWorkoutExercise(launch, "Hammer curl", 2, 8, 12)
+            val edited = requireNotNull(repo.launchForSession(launch.session.id))
+            assertNotEquals(launch.template.id, edited.template.id)
+            assertEquals(1, dao.templateExercises(launch.template.id).size)
+            assertEquals(2, edited.exercises.size)
+            assertEquals(3, edited.sets.count { it.completed })
+            assertEquals(5, edited.sets.size)
+            assertEquals(earned, dao.observeLifetimeXp().first())
+            assertTrue(runCatching { repo.addWorkoutExercise(launch, "Old", 1, 8, 10) }.isFailure)
+            repo.removeWorkoutExercise(edited, edited.exercises.first())
+            val final = requireNotNull(repo.launchForSession(launch.session.id))
+            assertEquals("Hammer curl", final.exercises.single().exercise.name)
+            assertEquals(2, final.sets.size)
+            assertEquals(0, dao.observeLifetimeXp().first())
+            assertEquals(2, dao.templateExercises(edited.template.id).size)
+            assertTrue(runCatching { repo.removeWorkoutExercise(final, final.exercises.single()) }.isFailure)
+        } finally { db.close() }
+    }
+
     @Test fun weekSwapPreservesNextWeekAndTrainingFrequency() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AscendDatabase::class.java).build()
         try {
@@ -75,7 +171,8 @@ class TrainingArchitectureTest {
             TrainingStore(db).editExercise("p0", "link", "Supported Row", 5, 10, 15)
             val updated = db.dao().observeTemplates().first().single { it.active && it.rotationIndex == 0 }
             assertNotEquals("p0", updated.id)
-            assertEquals(22, updated.estimatedMinutes)
+            // Warm-up, 45s changeover, five one-minute sets and four 90s rests for a custom movement.
+            assertEquals(18, updated.estimatedMinutes)
             assertEquals("Row", db.dao().templateExercises("p0").single().exercise.name)
             assertEquals(3, db.dao().templateExercises("p0").single().link.targetSets)
             assertEquals("p0", db.dao().workoutSession("s")?.templateId)

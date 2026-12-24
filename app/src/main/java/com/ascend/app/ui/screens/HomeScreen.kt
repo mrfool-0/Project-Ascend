@@ -63,11 +63,6 @@ fun HomeScreen(
     week: List<com.ascend.app.TrainingDay> = emptyList(),
     onOpenTraining: () -> Unit = {},
 ) {
-    val greeting = when (LocalTime.now().hour) {
-        in 5..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        else -> "Good evening"
-    }
     val workoutDone = state.workoutHistory.any { it.localDate == currentDate.toString() && it.completedAt != null }
     val workoutStarted = state.workoutHistory.any { it.localDate == currentDate.toString() && it.completedAt == null }
     val habitsDone = state.habitCompletions.size
@@ -75,16 +70,14 @@ fun HomeScreen(
 
     androidx.compose.foundation.lazy.LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
             Row(Modifier.reveal(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(currentDate.format(DateTimeFormatter.ofPattern("EEE, d MMM")).uppercase(), style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
-                    Spacer(Modifier.height(12.dp))
-                    Text(greeting, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                    Text(state.profile?.displayName ?: "Player", style = MaterialTheme.typography.displaySmall)
+                    Text(currentDate.format(DateTimeFormatter.ofPattern("EEEE, d MMM")), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    Text(state.profile?.displayName ?: "Player", style = MaterialTheme.typography.headlineLarge)
                 }
                 IconButton(onClick = onOpenProfile, modifier = Modifier.size(60.dp)) {
                     PlayerAvatar(profileImagePath, size = 52.dp)
@@ -94,23 +87,21 @@ fun HomeScreen(
 
         item {
             val effectiveDays = if (week.isEmpty()) state.profile?.workoutDays.orEmpty() else week.filter { it.template?.isRecovery == false }.joinToString(",") { it.date.dayOfWeek.value.toString() }
-            TodayQuestCard(todayTemplate, workoutDone, workoutStarted, effectiveDays, currentDate, onStartWorkout)
+            TodayQuestCard(todayTemplate, workoutDone, workoutStarted, effectiveDays, currentDate, week.filter { it.completed }.map { it.date.dayOfWeek }.toSet(), onStartWorkout)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onOpenTraining) { Text("View & edit protocol ↗", color = EnergyCyan) }
+                TextButton(onClick = onOpenTraining) { Text("View & edit training plan", color = EnergyCyan) }
                 if (week.any { it.adjusted }) TextButton(onClick = onOpenTraining) { Text("Week adjusted", color = EnergyAmber) }
             }
         }
 
         item {
-            SectionHeader("Today", "Live")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Today")
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SnapshotTile(
                     "Energy",
                     state.nutrition.calories.toString(),
                     "of ${state.target?.calories ?: 0} kcal",
-                    Icons.Outlined.Restaurant,
-                    EnergyViolet,
                     onOpenNutrition,
                     Modifier.weight(1f),
                 )
@@ -118,8 +109,6 @@ fun HomeScreen(
                     "Hydration",
                     "${state.waterMl / 1000f}".trimEnd('0').trimEnd('.') + " L",
                     "of ${((state.target?.waterMl ?: 0) / 1000f)} L",
-                    Icons.Outlined.LocalDrink,
-                    EnergyCyan,
                     onOpenNutrition,
                     Modifier.weight(1f),
                 )
@@ -127,8 +116,6 @@ fun HomeScreen(
                     "Habits",
                     "$habitsDone/$habitTotal",
                     if (habitTotal == 0) "Create one" else "completed",
-                    Icons.Outlined.CheckCircle,
-                    EnergyEmerald,
                     onOpenHabits,
                     Modifier.weight(1f),
                 )
@@ -139,29 +126,29 @@ fun HomeScreen(
             AscendCard(Modifier.fillMaxWidth().reveal(3), accent = EnergyViolet, onClick = onOpenProgress) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("LEVEL ${state.level.level}", style = MaterialTheme.typography.labelMedium, color = EnergyViolet)
+                        Text("Level ${state.level.level}", style = MaterialTheme.typography.labelMedium, color = EnergyViolet)
                         Text(state.level.rank.title, style = MaterialTheme.typography.titleLarge)
                     }
                     StreakIndicator(state.streak.current, state.streak.longest)
                 }
-                Spacer(Modifier.height(15.dp))
+                Spacer(Modifier.height(16.dp))
                 XpProgressBar(state.level)
             }
         }
 
         item {
             SectionHeader("Quick actions")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickAction("Log food", Icons.Outlined.Restaurant, EnergyViolet, onOpenNutrition, Modifier.weight(1f))
                 QuickAction("Add water", Icons.Outlined.LocalDrink, EnergyCyan, { onAddWater(250) }, Modifier.weight(1f))
-                QuickAction("Train", Icons.Outlined.FitnessCenter, EnergyEmerald, onStartWorkout, Modifier.weight(1f), enabled = !workoutDone)
+                QuickAction("Train", Icons.Outlined.FitnessCenter, EnergyEmerald, onStartWorkout, Modifier.weight(1f), enabled = !workoutDone && todayTemplate?.name != "TRAINING PAUSED")
             }
         }
 
         item {
             AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan) {
-                Text("DAILY SIGNAL", style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
+                Text("Daily reminder", style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
                 Spacer(Modifier.height(8.dp))
                 Text("“${MotivationLibrary.quoteFor(currentDate)}”", style = MaterialTheme.typography.titleLarge)
             }
@@ -169,7 +156,7 @@ fun HomeScreen(
 
         item {
             SectionHeader("Habits", "$habitsDone/$habitTotal")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             if (state.habits.isEmpty()) {
                 EmptyState("No habits yet", "Start with one action you can repeat even on a difficult day.", "Create a habit", onOpenHabits)
             } else {
@@ -187,7 +174,7 @@ fun HomeScreen(
 
         item {
             SectionHeader("Body trend")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             if (state.weights.isEmpty()) {
                 EmptyState("No weight trend", "Add a reading when you are ready. Trends matter more than single days.", "Record weight", onOpenProgress)
             } else {
@@ -198,7 +185,7 @@ fun HomeScreen(
                     val movingTowardTarget = target == null || abs(latest - target) <= abs(start - target)
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text("%.1f".format(latest), style = MaterialTheme.typography.displayMedium)
-                        Text(" kg", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(bottom = 7.dp))
+                        Text(" kg", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(bottom = 8.dp))
                         Spacer(Modifier.weight(1f))
                         StatusPill("%+.1f kg".format(latest - start), if (movingTowardTarget) EnergyEmerald else EnergyAmber)
                     }
@@ -211,7 +198,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, started: Boolean, days: String, date: LocalDate, onStart: () -> Unit) {
+private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, started: Boolean, days: String, date: LocalDate, completed: Set<DayOfWeek>, onStart: () -> Unit) {
     val accent by animateColorAsState(if (complete) EnergyEmerald else EnergyViolet, tween(350), label = "quest accent")
     AscendCard(Modifier.fillMaxWidth().reveal(1), accent = accent, highlighted = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,71 +206,58 @@ private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, 
             Spacer(Modifier.weight(1f))
             Text("+${template?.rewardXp ?: 0} XP", style = MaterialTheme.typography.labelMedium, color = if (complete) TextTertiary else EnergyCyan)
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(24.dp))
         AnimatedContent(
             targetState = template?.name?.split(' ')?.joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) } ?: "Preparing your protocol",
             transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
             label = "quest title",
         ) { title -> Text(title, style = MaterialTheme.typography.displaySmall) }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            if (template?.isRecovery == true) "Recovery · ${template.estimatedMinutes} min" else "Strength · ${template?.estimatedMinutes ?: 0} min",
+            if (template?.name == "TRAINING PAUSED") "Review your limits in Training" else if (template?.isRecovery == true) "Recovery · ${template.estimatedMinutes} min" else "Strength · ${template?.estimatedMinutes ?: 0} min",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
         )
-        Spacer(Modifier.height(18.dp))
-        WeekSchedule(days, date)
+        Spacer(Modifier.height(16.dp))
+        WeekSchedule(days, date, completed = completed)
         Spacer(Modifier.height(20.dp))
-        SystemButton(if (complete) "Quest completed" else if (started) "Resume quest" else "Enter quest", onStart, Modifier.fillMaxWidth(), enabled = !complete && template != null)
+        SystemButton(if (complete) "Quest completed" else if (started) "Resume quest" else "Enter quest", onStart, Modifier.fillMaxWidth(), enabled = !complete && template != null && template.name != "TRAINING PAUSED")
     }
 }
 
 @Composable
-fun WeekSchedule(days: String, date: LocalDate, modifier: Modifier = Modifier) {
+fun WeekSchedule(days: String, date: LocalDate, modifier: Modifier = Modifier, completed: Set<DayOfWeek> = emptySet()) {
     val trainingDays = days.split(',').mapNotNull(String::toIntOrNull).toSet()
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         DayOfWeek.entries.forEach { day ->
             val today = day == date.dayOfWeek
             val training = day.value in trainingDays
+            val done = day in completed
             Column(
-                Modifier.weight(1f).clip(CompactShape).background(if (today) EnergyViolet.copy(.15f) else Void.copy(.28f))
-                    .border(.75.dp, if (today) EnergyViolet.copy(.5f) else Hairline.copy(.45f), CompactShape)
-                    .clearAndSetSemantics { contentDescription = "${day.name.lowercase()}: ${if (training) "training" else "recovery"}${if (today) ", today" else ""}" }
-                    .padding(vertical = 10.dp),
+                Modifier.weight(1f).clip(CompactShape).background(if (today) Void else androidx.compose.ui.graphics.Color.Transparent)
+                    .clearAndSetSemantics { contentDescription = "${day.name.lowercase()}, ${if (training) "training" else "recovery"}${if (today) ", today" else ""}${if (done) ", complete" else ""}" }
+                    .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(day.name.take(1), style = MaterialTheme.typography.labelSmall, color = if (today) TextPrimary else TextSecondary)
+                Text(day.name.take(2).readable(), style = MaterialTheme.typography.labelMedium, color = if (today) EnergyCyan else TextSecondary)
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.size(4.dp).background(if (training) EnergyViolet else TextTertiary.copy(.45f), CircleShape))
+                Box(Modifier.fillMaxWidth(.74f).height(4.dp).clip(CompactShape).background(when {
+                    done -> EnergyEmerald
+                    training -> EnergyCyan
+                    else -> Hairline
+                }))
             }
         }
     }
 }
 
 @Composable
-private fun SnapshotTile(
-    label: String,
-    value: String,
-    supporting: String,
-    icon: ImageVector,
-    color: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 126.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = RaisedSurface.copy(alpha = .78f),
-        border = androidx.compose.foundation.BorderStroke(.75.dp, Hairline),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(icon, null, Modifier.size(20.dp), tint = color)
-            Column {
-                Text(value, style = MaterialTheme.typography.headlineSmall)
-                Text(label, style = MaterialTheme.typography.labelSmall, color = color)
-                Text(supporting, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
-            }
+private fun SnapshotTile(label: String, value: String, supporting: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = onClick, modifier = modifier.heightIn(min = 84.dp), color = Void) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(value, style = MaterialTheme.typography.headlineSmall)
+            Text(supporting, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         }
     }
 }
@@ -299,8 +273,8 @@ private fun QuickAction(label: String, icon: ImageVector, color: Color, onClick:
         border = androidx.compose.foundation.BorderStroke(.75.dp, Hairline),
     ) {
         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(icon, null, Modifier.size(21.dp), tint = if (enabled) color else TextTertiary)
-            Spacer(Modifier.height(7.dp))
+            Icon(icon, null, Modifier.size(21.dp), tint = if (enabled) TextSecondary else TextTertiary)
+            Spacer(Modifier.height(8.dp))
             Text(label, style = MaterialTheme.typography.labelSmall, color = if (enabled) TextPrimary else TextTertiary)
         }
     }
@@ -356,7 +330,7 @@ fun WeightSparkline(values: List<Double>, modifier: Modifier = Modifier) {
             moveTo(points.first().x, points.first().y)
             points.drop(1).forEach { lineTo(it.x, it.y) }
         }
-        drawPath(path, Brush.horizontalGradient(listOf(EnergyViolet, EnergyCyan)), style = Stroke(2.dp.toPx()))
+        drawPath(path, EnergyCyan, style = Stroke(2.dp.toPx()))
         drawCircle(EnergyCyan, 4.dp.toPx(), points.last())
         drawCircle(EnergyCyan.copy(.2f), 8.dp.toPx(), points.last())
     }

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ascend.app.AscendApplication
 import com.ascend.app.OnboardingProfile
+import com.ascend.app.plan
 import com.ascend.app.domain.*
 import com.ascend.app.ui.components.AngularShape
 import com.ascend.app.ui.components.AscendCard
@@ -74,6 +75,7 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
     var trainingTime by rememberSaveable { mutableStateOf(TrainingTime.EVENING) }
     var focusNames by rememberSaveable { mutableStateOf(setOf(FocusArea.FULL_BODY.name)) }
     var sessionMinutes by rememberSaveable { mutableIntStateOf(45) }
+    var preferences by rememberSaveable { mutableStateOf(TrainingPreferences()) }
     var injuryNames by rememberSaveable { mutableStateOf(setOf(InjuryArea.NONE.name)) }
     var injuryNotes by rememberSaveable { mutableStateOf("") }
     var frequency by rememberSaveable { mutableIntStateOf(3) }
@@ -82,6 +84,7 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
     var futureVision by rememberSaveable { mutableStateOf("") }
     var coreReason by rememberSaveable { mutableStateOf("") }
     var minimumPromise by rememberSaveable { mutableStateOf("") }
+    var lastEstimate by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var calorieText by rememberSaveable { mutableStateOf("") }
     var proteinText by rememberSaveable { mutableStateOf("") }
     var carbsText by rememberSaveable { mutableStateOf("") }
@@ -128,7 +131,7 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
             sex = sex, units = units, objective = objective, activity = activity,
             experience = experience, equipment = equipment, diet = diet, trainingTime = trainingTime,
             focusAreas = focusNames.map(FocusArea::valueOf).toSet(),
-            sessionMinutes = sessionMinutes,
+            sessionMinutes = sessionMinutes, trainingPreferences = preferences,
             injuries = injuryNames.map(InjuryArea::valueOf).toSet(), injuryNotes = injuryNotes.trim(),
             workoutFrequency = frequency, trainingSplit = trainingSplit,
             workoutDays = workoutDayValues.map(DayOfWeek::of).toSet(),
@@ -150,10 +153,10 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                 error = "Enter a player name and valid age, height, weight, and target weight"; return
             }
             3 -> if (focusNames.isEmpty()) { error = "Select at least one focus area"; return }
-            4 -> if (InjuryArea.OTHER.name in injuryNames && injuryNotes.isBlank()) { error = "Describe the limitation so the plan can respond safely"; return }
+            4 -> if (InjuryArea.OTHER.name in injuryNames && injuryNotes.isBlank()) { error = "Add a note for your records. Other limitations pause generated training."; return }
             9 -> if (workoutDayValues.size != frequency) { error = "Select exactly $frequency workout days"; return }
             12 -> if (listOf(futureVision, coreReason, minimumPromise).any { it.trim().length < 5 }) {
-                error = "Give each mindset prompt an honest answer"; return
+                error = "Enter at least five characters for each answer"; return
             }
             13 -> {
                 val values = listOf(calorieText, proteinText, carbsText, fatText, waterText).map { it.toIntOrNull() }
@@ -168,33 +171,49 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
             }
         }
         if (step == 12) estimate()?.let {
-            calorieText = it.calories.toString(); proteinText = it.proteinGrams.toString()
-            carbsText = it.carbohydrateGrams.toString(); fatText = it.fatGrams.toString(); waterText = it.waterMl.toString()
+            val inputs = listOf(calorieText, proteinText, carbsText, fatText, waterText)
+            val updated = listOf(it.calories, it.proteinGrams, it.carbohydrateGrams, it.fatGrams, it.waterMl).map(Int::toString)
+            // Recalculate untouched estimates on backtracking. Preserve deliberate overrides.
+            val values = inputs.mapIndexed { index, value ->
+                if (value.isBlank() || value == lastEstimate.getOrNull(index)) updated[index] else value
+            }
+            calorieText = values[0]
+            proteinText = values[1]
+            carbsText = values[2]
+            fatText = values[3]
+            waterText = values[4]
+            lastEstimate = updated
         }
         step = (step + 1).coerceAtMost(LAST_STEP)
     }
 
+    fun back() {
+        error = null
+        step--
+    }
+    androidx.activity.compose.BackHandler(enabled = step in 1 until LAST_STEP) { back() }
+
     val titles = listOf(
-        "A new campaign", "Create your player", "Choose your main quest", "Choose focus areas",
-        "Health and limitations", "Daily activity", "Training experience", "Available equipment",
-        "Training frequency", "Choose workout days", "Nutrition preference", "Training window",
-        "Mindset calibration", "Nutrition targets", "Your player report", "System initialization",
+        "Your first week", "Your starting point", "What’s your main goal?", "Where do you want to focus?",
+        "What limits your training?", "How active is your day?", "How do you train?", "What can you use?",
+        "How often can you train?", "Which days work best?", "What do you eat?", "When do you train?",
+        "What keeps you going?", "Daily nutrition targets", "Your training plan", "Setting up your player",
         "Secure your progress",
     )
 
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(EnergyViolet.copy(.14f), Void), radius = 980f))) {
+    Box(Modifier.fillMaxSize().background(Void)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Column(Modifier.padding(horizontal = 24.dp).padding(top = 18.dp, bottom = 12.dp)) {
+            Column(Modifier.padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AscendEmblem(38.dp)
-                    Spacer(Modifier.width(11.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("ASCEND", style = MaterialTheme.typography.titleLarge)
-                        Text("PLAYER CREATION", style = MaterialTheme.typography.labelSmall, color = EnergyCyan)
+                        Text("Player setup", style = MaterialTheme.typography.labelSmall, color = EnergyCyan)
                     }
                     if (step > 0) Text("${step.toString().padStart(2, '0')} / $LAST_STEP", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 LinearProgressIndicator(
                     progress = { if (step == 0) .03f else step / LAST_STEP.toFloat() },
                     modifier = Modifier.fillMaxWidth().height(5.dp),
@@ -217,7 +236,8 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                         targetState = step,
                         transitionSpec = {
                             val direction = if (targetState > initialState) 1 else -1
-                            (slideInHorizontally(tween(300, delayMillis = 90)) { it / 16 * direction } + fadeIn(tween(220, delayMillis = 90))) togetherWith
+                            if (!motion) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            else (slideInHorizontally(tween(300, delayMillis = 90)) { it / 16 * direction } + fadeIn(tween(220, delayMillis = 90))) togetherWith
                                 fadeOut(tween(90))
                         },
                         label = "player_creation",
@@ -228,30 +248,45 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                         2 -> ChoicePage(Objective.entries, objective, { objective = it }, objectiveCopy)
                         3 -> FocusSelector(focusNames.map(FocusArea::valueOf).toSet()) { selected ->
                             val updated = selected.map { it.name }.toSet()
-                            if (FocusArea.FULL_BODY.name in updated) {
-                                trainingSplit = TrainingSplit.FULL_BODY
-                            }
                             focusNames = updated
                         }
                         4 -> InjuryPage(injuryNames, { injuryNames = it }, injuryNotes, { injuryNotes = it })
                         5 -> ChoicePage(ActivityLevel.entries, activity, { activity = it }, activityCopy)
-                        6 -> ChoicePage(Experience.entries, experience, { experience = it }) { experienceCopy(it) }
+                        6 -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text("How familiar are you with lifting?", style = MaterialTheme.typography.titleMedium)
+                            ChoicePage(Experience.entries, experience, { experience = it }) { experienceCopy(it) }
+                            TrainingChoices(preferences) { preferences = it }
+                        }
                         7 -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             ChoicePage(Equipment.entries, equipment, { equipment = it }) { equipmentCopy(it) }
                             Text("How much time can you give each session?", style = MaterialTheme.typography.titleMedium)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(30, 45, 60, 75).forEach { minutes ->
+                                listOf(30, 45, 60, 75, 90).forEach { minutes ->
                                     FilterChip(selected = sessionMinutes == minutes, onClick = { sessionMinutes = minutes }, label = { Text("$minutes min") })
                                 }
                             }
                         }
                         8 -> FrequencyPage(frequency, trainingSplit, { selected ->
+                            if (frequency != selected) workoutDayValues = defaultDays(selected)
                             frequency = selected
-                            workoutDayValues = defaultDays(selected)
                         }, { trainingSplit = it })
                         9 -> WorkoutDaysPage(frequency, workoutDayValues) { workoutDayValues = it }
-                        10 -> ChoicePage(DietPreference.entries, diet, { diet = it }) { "Food suggestions will respect this path" }
-                        11 -> ChoicePage(TrainingTime.entries.filterNot { it == TrainingTime.CUSTOM }, trainingTime, { trainingTime = it }) { "Sets the timing of workout reminders" }
+                        10 -> ChoicePage(DietPreference.entries, diet, { diet = it }) { choice ->
+                            when (choice) {
+                                DietPreference.VEGETARIAN -> "Plant foods and dairy"
+                                DietPreference.EGGETARIAN -> "Vegetarian meals and eggs"
+                                DietPreference.NON_VEGETARIAN -> "Includes meat or fish"
+                                DietPreference.VEGAN -> "Plant foods only"
+                                DietPreference.CUSTOM -> "I’ll choose foods myself"
+                            }
+                        }
+                        11 -> ChoicePage(TrainingTime.entries.filterNot { it == TrainingTime.CUSTOM }, trainingTime, { trainingTime = it }) { choice ->
+                            when (choice) {
+                                TrainingTime.MORNING -> "Remind me around 7 am"
+                                TrainingTime.AFTERNOON -> "Remind me around 1 pm"
+                                else -> "Remind me around 6 pm"
+                            }
+                        }
                         12 -> MindsetPage(futureVision, { futureVision = it }, coreReason, { coreReason = it }, minimumPromise, { minimumPromise = it })
                         13 -> NutritionTargetsPage(
                             estimate(),
@@ -276,13 +311,13 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                 Surface(
                     modifier = Modifier.navigationBarsPadding(),
                     color = GlassSurface,
-                    shadowElevation = 14.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     if (step == 0) {
                         SystemButton("Begin player creation", ::next, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp))
                     } else {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SystemButton("Back", { step-- }, Modifier.weight(.32f), secondary = true)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SystemButton("Back", ::back, Modifier.weight(.32f), secondary = true)
                             SystemButton(
                                 when (step) { 13 -> "Generate report"; 14 -> "Initialize"; 15 -> "Secure progress"; else -> "Continue" },
                                 ::next,
@@ -299,23 +334,23 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
 
 @Composable
 private fun InitializationIntro() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        AscendCard(Modifier.fillMaxWidth(), highlighted = true) {
-            StatusPill("Your next chapter", EnergyCyan)
-            Spacer(Modifier.height(24.dp))
-            Text("Build the player.\nBecome the proof.", style = MaterialTheme.typography.displayMedium)
-            Spacer(Modifier.height(14.dp))
-            Text("A training plan built around your body, your schedule and the person you want to become.", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
-            Spacer(Modifier.height(24.dp))
-            listOf("01" to "Train with purpose", "02" to "Fuel your performance", "03" to "Build everyday discipline").forEach { (number, label) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(number, style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
-                    Spacer(Modifier.width(14.dp))
-                    Text(label, style = MaterialTheme.typography.titleMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Text("Which days can you train?", style = MaterialTheme.typography.displayMedium)
+        Text("Choose your schedule, equipment and goals. Review every session before you save.", color = TextSecondary)
+        AscendCard(Modifier.fillMaxWidth()) {
+            Text("Example week", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            WeekSchedule("1,3,5", LocalDate.now())
+            Spacer(Modifier.height(16.dp))
+            listOf("Mon" to "Full body A", "Wed" to "Full body B", "Fri" to "Full body C").forEach { (day, label) ->
+                Row(Modifier.padding(vertical = 8.dp)) {
+                    Text(day, Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
+                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text("30 min", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 }
             }
         }
-        QuoteCard("The first level begins when intention becomes an action.")
+        Text("Your plan stays editable. You can use ASCEND offline.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
     }
 }
 
@@ -327,30 +362,42 @@ private fun ProfilePage(
     units: UnitSystem, setUnits: (UnitSystem) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ChoiceRow(UnitSystem.entries, units, setUnits)
-        AscendTextField(name, setName, "PLAYER NAME")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AscendTextField(age, setAge, "AGE", true, Modifier.weight(1f))
-            AscendTextField(height, setHeight, if (units == UnitSystem.METRIC) "HEIGHT CM" else "HEIGHT IN", true, Modifier.weight(1f))
+        ChoiceRow(UnitSystem.entries, units) { newUnits ->
+            if (newUnits != units) {
+                fun convert(text: String, factor: Double): String {
+                    val current = text.toDoubleOrNull() ?: return text
+                    val converted = if (newUnits == UnitSystem.METRIC) current * factor else current / factor
+                    return "%.2f".format(java.util.Locale.ROOT, converted).trimEnd('0').trimEnd('.')
+                }
+                setHeight(convert(height, 2.54))
+                setWeight(convert(weight, .45359237))
+                setTarget(convert(target, .45359237))
+                setUnits(newUnits)
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AscendTextField(weight, setWeight, if (units == UnitSystem.METRIC) "WEIGHT KG" else "WEIGHT LB", true, Modifier.weight(1f))
-            AscendTextField(target, setTarget, if (units == UnitSystem.METRIC) "TARGET KG" else "TARGET LB", true, Modifier.weight(1f))
+        AscendTextField(name, setName, "Player name")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AscendTextField(age, setAge, "Age", true, Modifier.weight(1f))
+            AscendTextField(height, setHeight, if (units == UnitSystem.METRIC) "Height cm" else "Height in", true, Modifier.weight(1f))
         }
-        Text("ASCEND currently supports adults 18+. Biological sex is used only for the calorie estimate; all targets remain editable.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AscendTextField(weight, setWeight, if (units == UnitSystem.METRIC) "Weight kg" else "Weight lb", true, Modifier.weight(1f))
+            AscendTextField(target, setTarget, if (units == UnitSystem.METRIC) "Target kg" else "Target lb", true, Modifier.weight(1f))
+        }
+        Text("For adults 18+. Sex informs the calorie estimate. You can leave it unspecified and edit every target.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         ChoiceRow(BiologicalSex.entries, sex, setSex)
     }
 }
 
 @Composable
 private fun <T : Enum<T>> ChoicePage(values: List<T>, selected: T, onSelect: (T) -> Unit, copy: (T) -> String) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         values.forEach { value ->
             AscendCard(Modifier.fillMaxWidth(), accent = if (value == selected) EnergyCyan else EnergyViolet, highlighted = value == selected, onClick = { onSelect(value) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = value == selected, onClick = { onSelect(value) })
+                    RadioButton(selected = value == selected, onClick = null)
                     Column(Modifier.padding(start = 8.dp)) {
-                        Text(value.name.replace('_', ' '), style = MaterialTheme.typography.titleMedium)
+                        Text(value.name.readable(), style = MaterialTheme.typography.titleMedium)
                         Text(copy(value), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
                 }
@@ -360,33 +407,11 @@ private fun <T : Enum<T>> ChoicePage(values: List<T>, selected: T, onSelect: (T)
 }
 
 @Composable
-private fun <T : Enum<T>> MultiChoicePage(values: List<T>, selectedNames: Set<String>, max: Int, onChange: (Set<String>) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("Choose up to $max. Your selections influence exercise balance.", color = TextSecondary)
-        values.chunked(2).forEach { rowValues ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowValues.forEach { value ->
-                    val active = value.name in selectedNames
-                    FilterChip(
-                        selected = active,
-                        onClick = { onChange(if (active) selectedNames - value.name else if (selectedNames.size < max) selectedNames + value.name else selectedNames) },
-                        label = { Text(value.name.replace('_', ' '), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
-                        modifier = Modifier.weight(1f), shape = AngularShape,
-                    )
-                }
-                if (rowValues.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-        QuoteCard("Specific direction turns effort into progression.")
-    }
-}
-
-@Composable
-private fun InjuryPage(selected: Set<String>, onChange: (Set<String>) -> Unit, notes: String, onNotes: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun InjuryPage(selected: Set<String>, onChange: (Set<String>) -> Unit, notes: String, onNotes: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AscendCard(Modifier.fillMaxWidth(), accent = EnergyAmber) {
-            Text("SAFETY CHECK", style = MaterialTheme.typography.labelLarge, color = EnergyAmber)
-            Text("Select current injuries, recurring pain, or medical limitations. This adapts exercise choices but is not diagnosis or medical clearance.", color = TextSecondary)
+            Text("Health check", style = MaterialTheme.typography.labelLarge, color = EnergyAmber)
+            Text("Select current limitations. These choices filter movements. Check your plan with a clinician if you have pain or a medical condition.", color = TextSecondary)
         }
         InjuryArea.entries.chunked(2).forEach { rowValues ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -401,15 +426,15 @@ private fun InjuryPage(selected: Set<String>, onChange: (Set<String>) -> Unit, n
                                 else -> (selected - InjuryArea.NONE.name) + value.name
                             })
                         },
-                        label = { Text(value.name.replace('_', ' '), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        label = { Text(value.name.readable(), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f), shape = AngularShape,
                     )
                 }
                 if (rowValues.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        AscendTextField(notes, onNotes, "OPTIONAL DETAILS / MOVEMENTS TO AVOID")
-        if (InjuryArea.CARDIOVASCULAR.name in selected) Text("Obtain medical clearance before vigorous exercise.", color = EnergyCrimson, style = MaterialTheme.typography.labelLarge)
+        AscendTextField(notes, onNotes, "Personal notes (not used for filtering)")
+        if (InjuryArea.CARDIOVASCULAR.name in selected || InjuryArea.OTHER.name in selected) Text("Training will pause until you review these limits with a clinician and update your plan.", color = EnergyCrimson, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -420,19 +445,17 @@ private fun FrequencyPage(
     onSelect: (Int) -> Unit,
     onSplit: (TrainingSplit) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        (2..6).forEach { days ->
-            AscendCard(Modifier.fillMaxWidth(), highlighted = selected == days, accent = EnergyCyan, onClick = { onSelect(days) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("$days", style = MaterialTheme.typography.displayMedium, color = if (selected == days) EnergyCyan else TextPrimary)
-                    Spacer(Modifier.width(14.dp))
-                    Column { Text("DAYS PER WEEK", style = MaterialTheme.typography.titleMedium); Text(frequencyCopy(days), color = TextSecondary) }
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (2..6).forEach { days ->
+                FilterChip(selected == days, { onSelect(days) }, label = { Text("$days") }, modifier = Modifier.weight(1f))
             }
         }
+        Text(if (selected == 6) "6 training days · 1 recovery day" else "$selected training days · ${7 - selected} recovery days", color = TextSecondary)
         Spacer(Modifier.height(8.dp))
-        Text("TRAINING ARCHITECTURE", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
-        Text("Choose a primary split. The weekly map recalculates instantly for your selected frequency.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text("How should we divide the week?", style = MaterialTheme.typography.titleMedium)
+        if (selected == 2 && split == TrainingSplit.PUSH_PULL_LEGS)
+            Text("Two days use full body to cover all major movements.", color = EnergyAmber)
         TrainingSplit.entries.forEach { option ->
             AscendCard(
                 Modifier.fillMaxWidth(),
@@ -441,22 +464,21 @@ private fun FrequencyPage(
                 onClick = { onSplit(option) },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = split == option, onClick = { onSplit(option) })
+                    RadioButton(selected = split == option, onClick = null)
                     Column(Modifier.padding(start = 8.dp)) {
-                        Text(option.displayName, style = MaterialTheme.typography.titleMedium)
+                        Text(option.displayName.readable(), style = MaterialTheme.typography.titleMedium)
                         Text(option.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
                 }
             }
         }
-        Text("AVAILABLE PROTOCOLS  //  FULL BODY · PUSH · PULL · LEGS · UPPER · LOWER · RECOVERY", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
     }
 }
 
 @Composable
 private fun WorkoutDaysPage(required: Int, selected: Set<Int>, onChange: (Set<Int>) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("SELECTED ${selected.size} / $required", style = MaterialTheme.typography.labelLarge, color = if (selected.size == required) EnergyEmerald else EnergyAmber)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Days selected · ${selected.size} / $required", style = MaterialTheme.typography.labelLarge, color = if (selected.size == required) EnergyEmerald else EnergyAmber)
         DayOfWeek.entries.chunked(2).forEach { days ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 days.forEach { day ->
@@ -464,7 +486,7 @@ private fun WorkoutDaysPage(required: Int, selected: Set<Int>, onChange: (Set<In
                     FilterChip(
                         selected = active,
                         onClick = { onChange(if (active) selected - day.value else if (selected.size < required) selected + day.value else selected) },
-                        label = { Text(day.name, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                        label = { Text(day.name.lowercase().replaceFirstChar(Char::uppercase), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                         modifier = Modifier.weight(1f), shape = AngularShape,
                     )
                 }
@@ -472,30 +494,29 @@ private fun WorkoutDaysPage(required: Int, selected: Set<Int>, onChange: (Set<In
             }
         }
         AscendCard(Modifier.fillMaxWidth(), accent = EnergyEmerald) {
-            Text("RECOVERY DAYS", style = MaterialTheme.typography.labelLarge, color = EnergyEmerald)
-            Text("Unselected days become recovery quests. The plan rotates only on your selected training days.", color = TextSecondary)
+            Text("Recovery days", style = MaterialTheme.typography.labelLarge, color = EnergyEmerald)
+            Text("Tap a selected day to free its place. You can swap days later without changing the rest of your schedule.", color = TextSecondary)
         }
     }
 }
 
 @Composable
 private fun MindsetPage(vision: String, onVision: (String) -> Unit, reason: String, onReason: (String) -> Unit, promise: String, onPromise: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("These reflective prompts build a clear identity and an implementation intention. There are no perfect answers.", color = TextSecondary)
-        PromptField("01", "Imagine 100 honest days have passed. What can that version of you do, feel, or believe that you cannot yet?", vision, onVision)
-        PromptField("02", "When motivation disappears, what reason must still be strong enough to make you return?", reason, onReason)
-        PromptField("03", "On your worst day, what is the smallest promise you will still keep to yourself?", promise, onPromise)
-        QuoteCard("You are not answering for the system. You are giving your future self a command worth remembering.")
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Give SYSTEM a goal, a reason and a fallback for a difficult day.", color = TextSecondary)
+        PromptField("01", "Three months from now, what would you love to do that feels hard today?", vision, onVision)
+        PromptField("02", "Why does that matter to you outside the gym?", reason, onReason)
+        PromptField("03", "If your usual training time falls through, what small action will you take instead?", promise, onPromise)
     }
 }
 
 @Composable
 private fun PromptField(number: String, question: String, value: String, onChange: (String) -> Unit) {
     AscendCard(Modifier.fillMaxWidth(), highlighted = value.length >= 5) {
-        Text("NEURAL PROMPT $number", style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
+        Text("Question $number", style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
         Spacer(Modifier.height(6.dp)); Text(question, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(value, { onChange(it.take(240)) }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("TRANSMIT YOUR ANSWER…") }, shape = AngularShape)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(value, { onChange(it.take(240)) }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Your answer") }, shape = AngularShape)
     }
 }
 
@@ -507,25 +528,25 @@ private fun NutritionTargetsPage(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan, highlighted = true) {
-            Text("ESTIMATION TRACE", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
+            Text("Daily energy estimate", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
             Spacer(Modifier.height(8.dp))
-            Text("BMR  ${estimate?.bmr ?: "—"} KCAL", style = MaterialTheme.typography.titleMedium)
-            Text("MAINTENANCE  ${estimate?.maintenanceCalories ?: "—"} KCAL", color = TextSecondary)
+            Text("BMR  ${estimate?.bmr ?: "—"} kcal", style = MaterialTheme.typography.titleMedium)
+            Text("Maintenance · ${estimate?.maintenanceCalories ?: "—"} kcal", color = TextSecondary)
             Spacer(Modifier.height(8.dp))
-            Text("Mifflin–St Jeor planning estimates—not medical prescriptions. You control every target.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Text("Based on your profile and activity using Mifflin–St Jeor. Adjust any estimate below.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AscendTextField(calories, setCalories, "CALORIES", true, Modifier.weight(1f))
-            AscendTextField(protein, setProtein, "PROTEIN G", true, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AscendTextField(calories, setCalories, "Calories", true, Modifier.weight(1f))
+            AscendTextField(protein, setProtein, "Protein g", true, Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AscendTextField(carbs, setCarbs, "CARBS G", true, Modifier.weight(1f))
-            AscendTextField(fat, setFat, "FAT G", true, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AscendTextField(carbs, setCarbs, "Carbs g", true, Modifier.weight(1f))
+            AscendTextField(fat, setFat, "Fat g", true, Modifier.weight(1f))
         }
-        AscendTextField(water, setWater, "WATER ML", true)
+        AscendTextField(water, setWater, "Water ml", true)
         val waterMl = water.toIntOrNull() ?: 0
         Text(
-            if (waterMl > 0) "LIVE CONVERSION  //  ${NutritionTargetRules.waterLabel(waterMl)}" else "ENTER WATER IN ML · MAX 6.00 L",
+            if (waterMl > 0) "Daily water · ${NutritionTargetRules.waterLabel(waterMl)}" else "Enter milliliters · up to 6 L",
             style = MaterialTheme.typography.labelMedium,
             color = EnergyCyan,
         )
@@ -556,9 +577,9 @@ internal fun MacroBalanceFeedback(calories: String, protein: String, carbs: Stri
     val aligned = target > 0 && ratio in .70f..1.20f
     AscendCard(Modifier.fillMaxWidth(), accent = if (aligned) EnergyEmerald else EnergyAmber, highlighted = aligned) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("LIVE MACRO ENERGY", style = MaterialTheme.typography.labelLarge, color = if (aligned) EnergyEmerald else EnergyAmber)
+            Text("Energy from macros", style = MaterialTheme.typography.labelLarge, color = if (aligned) EnergyEmerald else EnergyAmber)
             Spacer(Modifier.weight(1f))
-            Text("$macroEnergy KCAL", style = MaterialTheme.typography.titleMedium)
+            Text("$macroEnergy kcal", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -567,7 +588,7 @@ internal fun MacroBalanceFeedback(calories: String, protein: String, carbs: Stri
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         LinearProgressIndicator(
             progress = { ratio.coerceIn(0f, 1.2f) / 1.2f },
             modifier = Modifier.fillMaxWidth().height(7.dp),
@@ -591,17 +612,19 @@ private fun PlayerReportPage(profile: OnboardingProfile) {
         profile.weightKg, profile.heightCm, age, profile.sex, profile.activity, profile.objective,
     )
     val bmi = profile.weightKg / ((profile.heightCm / 100) * (profile.heightCm / 100))
-    val plan = remember(profile) { CustomPlanEngine.generate(profile.workoutFrequency, profile.workoutDays, profile.focusAreas, profile.injuries, profile.equipment, profile.experience, profile.objective, profile.trainingSplit, profile.sessionMinutes) }
-    val sessionMinutes = plan.workouts.take(plan.weeklyDays.size).map { it.name to it.estimatedMinutes }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val plan = remember(profile) { profile.plan() }
+    val sessionMinutes = plan.weeklyDays.mapIndexed { index, day ->
+        val session = plan.workouts[index]
+        "${day.name.take(3).readable()} · ${session.name.readable()}" to session.estimatedMinutes
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AscendCard(Modifier.fillMaxWidth(), highlighted = true, accent = EnergyEmerald) {
-            Text("ANALYSIS COMPLETE", style = MaterialTheme.typography.labelLarge, color = EnergyEmerald)
-            Text(profile.name.uppercase(), style = MaterialTheme.typography.displayMedium)
-            Text(plan.title, style = MaterialTheme.typography.titleMedium, color = EnergyCyan)
-            Text("${profile.workoutFrequency}-DAY MAP · ${profile.trainingSplit.displayName}", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            Text(profile.name, style = MaterialTheme.typography.headlineMedium)
+            Text(plan.title.readable(), style = MaterialTheme.typography.titleLarge, color = EnergyCyan)
+            Text("${profile.equipment.name.readable()} · Up to ${profile.sessionMinutes} min", color = TextSecondary)
         }
         AscendCard(Modifier.fillMaxWidth()) {
-            Text("YOUR TRAINING WEEK", style = MaterialTheme.typography.labelLarge, color = EnergyViolet)
+            Text("Your training week", style = MaterialTheme.typography.labelLarge, color = EnergyViolet)
             Spacer(Modifier.height(6.dp))
             Text("Estimated session time · ${sessionMinutes.sumOf { it.second }} min / week", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             Spacer(Modifier.height(16.dp)); AttributeGraph(sessionMinutes)
@@ -609,28 +632,36 @@ private fun PlayerReportPage(profile: OnboardingProfile) {
             Text("Recovery days are separate from these scheduled sessions.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
         AscendCard(Modifier.fillMaxWidth()) {
-            Text("FUEL DISTRIBUTION", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
+            Text("Nutrition targets", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MacroGraph(target.proteinGrams, target.carbohydrateGrams, target.fatGrams, Modifier.size(120.dp))
-                Spacer(Modifier.width(18.dp))
-                Column {
-                    ReportMetric("ENERGY", "${target.calories} kcal"); ReportMetric("PROTEIN", "${target.proteinGrams} g")
-                    ReportMetric("HYDRATION", "${target.waterMl} ml"); ReportMetric("BMI REFERENCE", "%.1f".format(bmi))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    MacroGraph(target.proteinGrams, target.carbohydrateGrams, target.fatGrams, Modifier.sizeIn(maxWidth = 120.dp, maxHeight = 120.dp).fillMaxWidth().aspectRatio(1f))
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${target.calories} kcal", style = MaterialTheme.typography.titleMedium)
+                    listOf(
+                        "Protein" to (target.proteinGrams to EnergyCyan),
+                        "Carbs" to (target.carbohydrateGrams to EnergyAmber),
+                        "Fat" to (target.fatGrams to EnergyEmerald),
+                    ).forEach { (label, amount) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).background(amount.second, androidx.compose.foundation.shape.CircleShape))
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            Text("${amount.first} g", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            Text("Water · ${NutritionTargetRules.waterLabel(target.waterMl)}    BMI · ${"%.1f".format(bmi)}", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
-        AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan) {
-            Text("CUSTOM WEEKLY MAP", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
-            Spacer(Modifier.height(8.dp))
-            plan.weeklyDays.forEachIndexed { index, day -> Text("${day.name.padEnd(10)}  //  ${plan.workouts[index].name}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 4.dp)) }
-            Text("OTHER DAYS  //  RECOVERY PROTOCOL", style = MaterialTheme.typography.labelMedium, color = EnergyEmerald, modifier = Modifier.padding(top = 4.dp))
+        AscendCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { PlanPreview(plan) }
         }
-        if (plan.safetyNotes.isNotEmpty()) AscendCard(Modifier.fillMaxWidth(), accent = EnergyAmber) {
-            Text("SAFETY MODIFIERS", style = MaterialTheme.typography.labelLarge, color = EnergyAmber)
-            plan.safetyNotes.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(top = 6.dp)) }
-        }
-        QuoteCard("Your plan is not a prediction of who you will be. It is a map for what to do next.")
+        Text("Use Back to adjust your answers. Once you start, you can edit any session from Training.", color = TextSecondary)
     }
 }
 
@@ -662,23 +693,17 @@ private fun MacroGraph(protein: Int, carbs: Int, fat: Int, modifier: Modifier = 
             if (sweep > 0f) drawArc(color, start, (sweep - 3f).coerceAtLeast(.1f), false, topLeft = Offset(inset, inset), size = Size(size.width - stroke, size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
             start += sweep
         }
-        drawCircle(EnergyViolet.copy(.18f), radius = size.minDimension * .23f)
     }
-}
-
-@Composable
-private fun ReportMetric(label: String, value: String) {
-    Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-    Text(value, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
 }
 
 @Composable
 private fun SystemInitializationPage(name: String, profile: OnboardingProfile?) {
     val lines = remember(profile) {
+        val sessions = profile?.plan()?.workouts?.count { !it.recovery } ?: 0
         listOf(
             "IDENTITY LOCKED  //  ${name.uppercase()}",
             "OBJECTIVE MATRIX LINKED",
-            "${profile?.workoutFrequency ?: 0}-DAY ${profile?.trainingSplit?.displayName ?: "CUSTOM"} PROTOCOL FORGED",
+            if (sessions > 0) "$sessions TRAINING DAYS LINKED" else "TRAINING PAUSED",
             "QUEST ENGINE ONLINE",
         )
     }
@@ -689,7 +714,7 @@ private fun SystemInitializationPage(name: String, profile: OnboardingProfile?) 
         else { visibleLines = 0; lines.indices.forEach { index -> delay(if (index == 0) 420 else 680); visibleLines = index + 1 } }
     }
     val completion by animateFloatAsState(visibleLines / lines.size.toFloat(), tween(520), label = "initialization_completion")
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(136.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(EnergyViolet.copy(.14f)); drawCircle(EnergyCyan, style = Stroke(2.dp.toPx()))
@@ -709,7 +734,7 @@ private fun SystemInitializationPage(name: String, profile: OnboardingProfile?) 
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Outlined.CheckCircle, null, tint = if (index % 2 == 0) EnergyCyan else EnergyViolet, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                         TypewriterText(line, line + index)
                     }
                 }
@@ -741,15 +766,15 @@ private fun CloudSavePage(profile: OnboardingProfile, onComplete: (OnboardingPro
     var resultMessage by remember { mutableStateOf<String?>(null) }
     var linkedEmail by remember { mutableStateOf<String?>(null) }
     val signInStage by app.cloudProgress.stage.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AscendCard(Modifier.fillMaxWidth(), highlighted = true, accent = EnergyCyan) {
-            Icon(Icons.Outlined.CloudDone, null, tint = EnergyCyan, modifier = Modifier.size(38.dp)); Spacer(Modifier.height(10.dp))
-            Text("SAVE THE CAMPAIGN", style = MaterialTheme.typography.titleLarge)
-            Text("Sign in with Google to create a private Firebase progress snapshot tied to your account. ASCEND continues to work offline and syncs when the configured cloud service is available.", color = TextSecondary)
+            Icon(Icons.Outlined.CloudDone, null, tint = EnergyCyan, modifier = Modifier.size(38.dp)); Spacer(Modifier.height(12.dp))
+            Text("Back up your progress", style = MaterialTheme.typography.titleLarge)
+            Text("Sign in with Google to save a private progress snapshot to your account.", color = TextSecondary)
         }
         AscendCard(Modifier.fillMaxWidth(), accent = EnergyEmerald) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Security, null, tint = EnergyEmerald); Spacer(Modifier.width(10.dp)); Text("YOUR CONSENT CONTROLS CLOUD SAVE", style = MaterialTheme.typography.labelLarge, color = EnergyEmerald) }
-            Spacer(Modifier.height(8.dp)); Text("Health and progress data is sensitive. Google sign-in is optional; local mode keeps it only on this device.", color = TextSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Security, null, tint = EnergyEmerald); Spacer(Modifier.width(12.dp)); Text("Your data stays private", style = MaterialTheme.typography.labelLarge, color = EnergyEmerald) }
+            Spacer(Modifier.height(8.dp)); Text("Offline mode keeps your health and progress data on this device. You can connect Google later in Profile.", color = TextSecondary)
         }
         SystemButton(
             if (working) signInStage?.label ?: "Finishing connection…" else if (app.cloudProgress.isConfigured) "Sign in with Google" else "Google save unavailable",
@@ -773,10 +798,10 @@ private fun CloudSavePage(profile: OnboardingProfile, onComplete: (OnboardingPro
             }, Modifier.fillMaxWidth(), enabled = !working && app.cloudProgress.isConfigured,
         )
         SystemButton(
-            if (linkedEmail != null) "CONTINUE · BACKUP PENDING" else "CONTINUE IN PRIVATE OFFLINE MODE",
+            if (linkedEmail != null) "Continue · backup pending" else "Continue offline",
             { onComplete(profile.copy(googleAccountEmail = linkedEmail)) }, Modifier.fillMaxWidth(), secondary = true, enabled = !working,
         )
-        if (working) Text("Account verification is limited to 20 seconds; cloud confirmation to 12 seconds. A cloud outage will not erase your setup.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        if (working) Text("Checking your account and waiting for backup confirmation. Your setup stays on this device.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         resultMessage?.let { Text(it, color = EnergyAmber, style = MaterialTheme.typography.bodyMedium) }
         if (!app.cloudProgress.isConfigured) Text("Google save is not configured for this build. You can save your progress privately on this device.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         QuoteCard("Protect the progress, but never confuse the record with the work. You are the work.")
@@ -794,7 +819,7 @@ private fun QuoteCard(quote: String) {
 private fun <T : Enum<T>> ChoiceRow(values: List<T>, selected: T, onSelect: (T) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         values.forEach { value ->
-            FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(value.name.replace('_', ' '), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center) }, modifier = Modifier.weight(1f), shape = AngularShape)
+            FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(if (value.name == "UNSPECIFIED") "Skip" else value.name.readable(), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center) }, modifier = Modifier.weight(1f), shape = AngularShape)
         }
     }
 }
@@ -822,15 +847,14 @@ fun AscendEmblem(size: Dp) {
 }
 
 private fun defaultDays(frequency: Int): Set<Int> = when (frequency) { 2 -> setOf(2, 5); 3 -> setOf(1, 3, 5); 4 -> setOf(1, 2, 4, 5); 5 -> setOf(1, 2, 3, 5, 6); else -> setOf(1, 2, 3, 4, 5, 6) }
-private fun frequencyCopy(days: Int) = when (days) { 2 -> "Efficient full-body foundation"; 3 -> "Balanced strength and recovery"; 4 -> "Upper/lower performance split"; 5 -> "Higher-volume hybrid split"; else -> "Advanced high-frequency rotation" }
 private fun experienceCopy(value: Experience) = when (value) { Experience.BEGINNER -> "New to structured resistance training"; Experience.INTERMEDIATE -> "Consistent training for 1–3 years"; Experience.ADVANCED -> "Experienced with programming and load management" }
-private fun equipmentCopy(value: Equipment) = when (value) { Equipment.FULL_GYM -> "Machines, cables, barbells and dumbbells"; Equipment.DUMBBELLS -> "A dumbbell-only custom movement pool"; Equipment.HOME_GYM -> "Compact gym and free-weight movements"; Equipment.BODYWEIGHT -> "No equipment required" }
+private fun equipmentCopy(value: Equipment) = when (value) { Equipment.FULL_GYM -> "Machines, cables, barbells and dumbbells"; Equipment.DUMBBELLS -> "Dumbbells and space to move"; Equipment.HOME_GYM -> "Dumbbells and floor space, no machines required"; Equipment.BODYWEIGHT -> "No equipment required" }
 
 private val objectiveCopy: (Objective) -> String = {
     when (it) {
         Objective.FAT_LOSS -> "A moderate, sustainable calorie deficit"; Objective.MUSCLE_GAIN -> "A controlled surplus supporting training"
         Objective.RECOMPOSITION -> "Near-maintenance body composition focus"; Objective.MAINTAIN_FITNESS -> "Preserve performance and current weight"
-        Objective.GENERAL_HEALTH -> "Balanced movement, fuel and recovery"; Objective.BUILD_CONSISTENCY -> "Make repeatable actions the first objective"
+        Objective.GENERAL_HEALTH -> "Build strength for everyday activities"; Objective.BUILD_CONSISTENCY -> "Start with shorter sessions you can repeat"
     }
 }
 private val activityCopy: (ActivityLevel) -> String = {

@@ -34,6 +34,10 @@ data class UserProfileEntity(
     val programStartDate: String,
     val createdAt: Long,
     @androidx.room.ColumnInfo(defaultValue = "45") val sessionMinutes: Int = 45,
+    @androidx.room.ColumnInfo(defaultValue = "'AUTO'") val liftPriority: String = "AUTO",
+    @androidx.room.ColumnInfo(name = "returningFromBreak", defaultValue = "0") val returning: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "''") val avoidedMovements: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "0") val walkMinutes: Int = 0,
 )
 
 @Entity(

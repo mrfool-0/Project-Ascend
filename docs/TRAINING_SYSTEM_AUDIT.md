@@ -1,4 +1,34 @@
-# ASCEND 1.8 — Training and SYSTEM audit
+# ASCEND 1.10.0 training planner
+
+## What the answers change
+
+The planner runs locally. Onboarding, the editor preview and the saved schedule share the same generator. A new installation records the player, nutrition targets, starting weight and generated plan in one database transaction. The schema 7 to 8 upgrade gives existing players neutral preference defaults and keeps their current program.
+
+| Input | Effect |
+| --- | --- |
+| Two to six weekdays | Automatic uses two full-body days, three full-body days for Full Body focus or an upper/lower/full rotation for specific priorities, four upper/lower days, five mixed days or six push/pull/legs days. |
+| Full Body focus vs split | Focus selects all seven regions. The Full Body split requests upper and lower work each training day. A two-day push/pull/legs request becomes two full-body sessions with an explanation. |
+| Lifting priority | Strength gives experienced players 5–8 reps on selected loaded lifts. Growth allows more sets. Practice limits exercise count and sets. Follow my goal uses growth for muscle gain, practice for consistency and general strength work for the other goals. |
+| Experience and recent break | Beginners and returning players get simpler movement options and at most two sets. High-frequency plans also cap sets. The second of consecutive full-body days uses one working set per exercise. |
+| Movement exclusions and equipment | Filter the pool, try eligible alternatives and flag missing coverage. Home gym assumes dumbbells. Prone back exercises with no equipment train control and lack the loading of a row or pulldown. |
+| Time and optional walk | Budget six minutes for preparation, a minute per working set, 45 seconds per exercise changeover and 90–180 seconds between sets. Reserve the requested walk where it fits. Times are estimates. Players may deliberately edit past the cap. |
+
+The weekly chart counts primary muscle sets, excluding timed work and secondary muscle involvement. A match on exercise name and equipment retrieves previous completed sets across versions. The app suggests a small increase only after two sessions meeting the current set and upper rep targets at a consistent load. The player decides based on technique and effort. The app cannot observe either.
+
+Rebuilding replaces future edits and clears remaining swaps. Editing one exercise forks the template, keeping earlier workout records. Live additions and removals move the active log and its retained exercise XP together. An unfinished workout on a paused day stays recorded and cannot resume while paused. A pause suppresses its workout reminder. Free-text health notes are for personal reference. The filters use selected categories, and custom exercises need individual review.
+
+## Evidence and judgment
+
+- The [2026 American College of Sports Medicine position stand](https://pubmed.ncbi.nlm.nih.gov/41843416/) informed the emphasis on regular practice, heavier loading for strength and weekly volume for muscle gain. Explicit splits, short sessions and exclusions may reduce exposure. The preview flags missing direct work and low-frequency splits.
+- The [rest interval systematic review](https://pubmed.ncbi.nlm.nih.gov/39205815/) and [ACSM progression guidance](https://pubmed.ncbi.nlm.nih.gov/11828249/) informed the adjustable rest timer and gradual progression. The time budget, volume caps and two-session check are ASCEND design choices. These rules have no clinical validation.
+- [CDC physical activity guidance](https://www.cdc.gov/physical-activity-basics/guidelines/chronic-health-conditions-and-disabilities.html) informed the prompt to discuss limitations with a clinician. Cardiovascular and unspecified limitations pause generated training. The app cannot clear a player for exercise, interpret symptoms or design rehabilitation.
+- [Fitbod’s exercise selection](https://help.fitbod.me/hc/en-us/articles/43489509474455-How-does-Fitbod-choose-which-exercises-to-give-me) and [Hevy’s rest timer](https://www.hevyapp.com/features/workout-rest-timer/) informed the equipment-aware preview and in-exercise timer controls.
+
+## Verification
+
+The local suite passed 70 tests. The duration test covers five frequencies, four splits, four equipment options, three experience levels, five durations and four lifting priorities with a 15-minute walking request. Separate tests cover injuries, selected priorities, alternatives and return after a break. Android 17 testing passed 35 device tests including offline setup, plan review, preservation of completed work and a chained database migration. The opt-in live AI test was skipped. Lint reported 13 dependency updates and zero errors.
+
+## Historical release 1.8
 
 ## Scope
 
