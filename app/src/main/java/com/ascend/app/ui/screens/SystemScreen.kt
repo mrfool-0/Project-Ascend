@@ -1,17 +1,16 @@
 package com.ascend.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -34,14 +34,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.ascend.app.DashboardState
 import com.ascend.app.core.database.SystemMessageEntity
-import com.ascend.app.domain.MotivationLibrary
 import com.ascend.app.domain.SystemTone
 import com.ascend.app.ui.components.*
 import com.ascend.app.ui.theme.*
 import kotlinx.coroutines.delay
-import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SystemScreen(
     state: DashboardState,
@@ -54,8 +52,6 @@ fun SystemScreen(
     onConfirm: (String, Boolean) -> Unit = { _, _ -> },
     onTraining: () -> Unit = {},
 ) {
-    val ai = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.ascend.app.AscendApplication).systemAi
-    val aiConnection by ai.connection.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
     var toneName by rememberSaveable { mutableStateOf(SystemTone.DIRECT.name) }
     var showInfo by remember { mutableStateOf(false) }
@@ -67,72 +63,71 @@ fun SystemScreen(
 
     fun submit(text: String = input) {
         val message = text.trim()
-        if (message.isNotEmpty() && !isThinking) {
+        if (message.isNotEmpty() && !isThinking && !actionBusy) {
             onSend(message, tone)
-            input = ""
+            if (message == input.trim()) input = ""
         }
     }
 
-    LaunchedEffect(messages.size, isThinking, proposal?.id) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex + (if (isThinking) 1 else 0) + (if (proposal != null) 1 else 0))
+    val keyboard = WindowInsets.isImeVisible
+    val motion = LocalMotionEnabled.current
+    var opened by remember { mutableStateOf(false) }
+    var chatHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(messages.lastOrNull()?.id, isThinking, proposal?.id, keyboard, chatHeight) {
+        if (messages.isEmpty()) return@LaunchedEffect
+        val last = messages.lastIndex + (if (isThinking) 1 else 0) + (if (proposal != null) 1 else 0)
+        if (opened && motion && !keyboard) listState.animateScrollToItem(last) else listState.scrollToItem(last)
+        opened = true
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            SystemAvatar(size = 46.dp)
+        Row(Modifier.padding(horizontal = 20.dp, vertical = if (keyboard) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SystemAvatar(size = if (keyboard) 36.dp else 44.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("SYSTEM", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(3.dp))
-                Text(if (isThinking) "Thinking…" else "Training & nutrition", style = MaterialTheme.typography.bodySmall, color = if (isThinking) EnergyAmber else TextSecondary)
+                Text(if (isThinking) "Thinking…" else if (keyboard) tone.displayName else "On device", style = MaterialTheme.typography.labelSmall, color = if (isThinking) EnergyAmber else EnergyCyan)
             }
             IconButton(onClick = { showInfo = true }) { Icon(Icons.Outlined.Info, "About SYSTEM", tint = TextSecondary) }
             IconButton(onClick = onTraining) { Icon(Icons.Outlined.FitnessCenter, "Open training plan", tint = EnergyCyan) }
-            IconButton(onClick = { showClear = true }, enabled = messages.isNotEmpty() && !isThinking) { Icon(Icons.Outlined.DeleteOutline, "Clear conversation", tint = TextSecondary) }
+            IconButton(onClick = { showClear = true }, enabled = messages.isNotEmpty() && !isThinking && !actionBusy) { Icon(Icons.Outlined.DeleteOutline, "Clear conversation", tint = TextSecondary) }
         }
 
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            SystemTone.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = tone == option,
-                    onClick = { toneName = option.name },
-                    shape = SegmentedButtonDefaults.itemShape(index, SystemTone.entries.size),
-                    icon = {},
-                    label = { Text(option.displayName.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelMedium) },
-                )
-            }
-        }
-
-        if (aiConnection.startsWith("AI_")) Text(aiConnection,
-            Modifier.padding(horizontal = 24.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = EnergyAmber)
-
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                "Scan my day",
-                "What should I train?",
-                "Motivate me",
-                "Create a hydration quest",
-                "Add a daily reading habit",
-            ).forEach { prompt ->
-                SuggestionChip(prompt, !isThinking) { submit(prompt) }
+        androidx.compose.animation.AnimatedVisibility(visible = !keyboard,
+            enter = if (motion) fadeIn(tween(160)) + androidx.compose.animation.expandVertically(tween(210)) else androidx.compose.animation.EnterTransition.None,
+            exit = if (motion) fadeOut(tween(90)) + androidx.compose.animation.shrinkVertically(tween(160)) else androidx.compose.animation.ExitTransition.None) {
+            Column {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                    SystemTone.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = tone == option, onClick = { toneName = option.name },
+                            shape = SegmentedButtonDefaults.itemShape(index, SystemTone.entries.size), icon = {},
+                            label = { Text(option.displayName.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleSmall) },
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Log food", "My macros", "My week", "Log water", "My habits", "Scan my day", "Motivate me", "Log weight", "Help").forEach { prompt ->
+                        SuggestionChip(prompt, !isThinking && !actionBusy) { submit(prompt) }
+                    }
+                }
             }
         }
 
         androidx.compose.foundation.lazy.LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().onSizeChanged { chatHeight = it.height },
             state = listState,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (messages.isEmpty()) item {
                 AscendCard(Modifier.fillMaxWidth().reveal(1), accent = EnergyCyan, highlighted = true) {
-                    Text("What do you want to change?", style = MaterialTheme.typography.headlineMedium)
+                    Text("What’s on your mind, ${state.profile?.displayName ?: "Player"}?", style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(7.dp))
                     Text(
-                        "Try “Add a 10-minute treadmill walk to every workout” or “Swap today with tomorrow.” Review each change before it takes effect.",
+                        "Tell me how your day went, log a meal or adjust your training. I’ll ask before saving a change.",
                         color = TextSecondary,
                     )
                     Spacer(Modifier.height(14.dp))
@@ -146,47 +141,50 @@ fun SystemScreen(
                 val player = message.role == "PLAYER"
                 val cleaned = message.message.toDisplayText()
                 val shouldAnimate = !player && message.id == newestSystemId && message.id != lastRenderedSystemId
-                Box(Modifier.animateItem()) { MessageBubble(message.role, cleaned, player, shouldAnimate) { lastRenderedSystemId = message.id } }
+                Box(if (motion) Modifier.animateItem() else Modifier) { MessageBubble(message.role, cleaned, player, shouldAnimate) { lastRenderedSystemId = message.id } }
             }
             if (isThinking) item(key = "system_processing") { SystemProcessingBubble() }
             if (proposal != null) item(key = proposal.id) {
                 AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan, highlighted = true) {
-                    Text("Review change", style = MaterialTheme.typography.headlineSmall)
+                    val intake = remember(proposal.id) {
+                        runCatching { com.ascend.app.cloud.SystemActionJson.decode(proposal.payload).type }.getOrNull() ==
+                            com.ascend.app.domain.SystemActionType.LOG_INTAKE
+                    }
+                    Text(if (intake) "Review your log" else "Review change", style = MaterialTheme.typography.headlineSmall, color = EnergyCyan)
                     Spacer(Modifier.height(12.dp))
                     Text(proposal.summary, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("Confirm within 15 minutes. Editing your plan cancels this request.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text("Preview only · expires in 15 min", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Spacer(Modifier.height(12.dp))
-                    SystemButton(if (actionBusy) "Applying…" else "Confirm change", { onConfirm(proposal.id, true) }, Modifier.fillMaxWidth(), enabled = !actionBusy && !isThinking)
-                    TextButton(onClick = { onConfirm(proposal.id, false) }, enabled = !actionBusy && !isThinking) { Text("Cancel change") }
+                    SystemButton(if (actionBusy) "Saving…" else if (intake) "Confirm log" else "Confirm change", { onConfirm(proposal.id, true) }, Modifier.fillMaxWidth(), enabled = !actionBusy && !isThinking)
+                    TextButton(onClick = { onConfirm(proposal.id, false) }, enabled = !actionBusy && !isThinking) { Text(if (intake) "Cancel log" else "Cancel change") }
                 }
             }
         }
 
-        Surface(color = GlassSurface, shadowElevation = 12.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
+        Surface(color = Void) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it.take(500) },
                     modifier = Modifier.weight(1f),
-                    enabled = !isThinking,
                     maxLines = 4,
-                    placeholder = { Text(if (isThinking) "SYSTEM is thinking…" else "Message SYSTEM") },
+                    placeholder = { Text(if (proposal != null) "Confirm or correct…" else "Message SYSTEM") },
                     shape = RoundedCornerShape(18.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EnergyViolet,
+                        focusedBorderColor = EnergyCyan,
                         unfocusedBorderColor = Hairline,
                         focusedContainerColor = DeepSurface,
                         unfocusedContainerColor = DeepSurface,
                     ),
                 )
-                Spacer(Modifier.width(9.dp))
+                Spacer(Modifier.width(8.dp))
                 FilledIconButton(
                     onClick = { submit() },
-                    enabled = input.isNotBlank() && !isThinking,
-                    modifier = Modifier.size(54.dp),
+                    enabled = input.isNotBlank() && !isThinking && !actionBusy,
+                    modifier = Modifier.size(56.dp),
                     shape = RoundedCornerShape(18.dp),
                 ) { Icon(Icons.AutoMirrored.Outlined.Send, "Send message") }
             }
@@ -197,13 +195,13 @@ fun SystemScreen(
         onDismissRequest = { showClear = false },
         title = { Text("Clear this conversation?") },
         text = { Text("Chat history will be deleted from this device. Your habits, quests and workout progress will stay.") },
-        confirmButton = { TextButton(onClick = { onClear(); showClear = false }, enabled = !isThinking) { Text("Clear chat", color = EnergyCrimson) } },
+        confirmButton = { TextButton(onClick = { onClear(); showClear = false }, enabled = !isThinking && !actionBusy) { Text("Clear chat", color = EnergyCrimson) } },
         dismissButton = { TextButton(onClick = { showClear = false }) { Text("Keep chat") } },
     )
 
     if (showInfo) {
         ModalBottomSheet(onDismissRequest = { showInfo = false }, containerColor = DeepSurface) {
-            Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SystemAvatar(size = 50.dp)
                     Spacer(Modifier.width(12.dp))
@@ -214,16 +212,15 @@ fun SystemScreen(
                 }
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "SYSTEM adapts its coaching tone to the behavior you log. It uses direct, transparent techniques such as reflective questions, implementation intentions and small next actions—never hidden coercion.",
+                    "Try “I had 2 eggs and a banana”, then “make it 3 eggs”. You can also log water, weigh in, complete a habit, or ask for a pep talk.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "When Firebase AI Logic is available, your message and compact ASCEND context are sent for processing. A private on-device response engine remains available as fallback. SYSTEM is guidance, not medical care.",
+                    "Messages are processed locally. On supported phones, an already installed Gemini Nano model can help with open conversation. ML Kit collects API usage and performance metrics. Changes require confirmation. For medical questions, consult a clinician.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                 )
-                Text(aiConnection, style = MaterialTheme.typography.bodySmall, color = EnergyCyan)
                 Spacer(Modifier.height(18.dp))
                 SystemButton("Got it", { showInfo = false }, Modifier.fillMaxWidth())
             }
@@ -238,7 +235,7 @@ private fun SuggestionChip(text: String, enabled: Boolean, onClick: () -> Unit) 
         enabled = enabled,
         label = { Text(text, style = MaterialTheme.typography.bodySmall) },
         shape = RoundedCornerShape(14.dp),
-        colors = AssistChipDefaults.assistChipColors(containerColor = RaisedSurface.copy(.72f)),
+        colors = AssistChipDefaults.assistChipColors(containerColor = DeepSurface),
         border = AssistChipDefaults.assistChipBorder(enabled = enabled, borderColor = Hairline),
     )
 }
@@ -257,21 +254,13 @@ private fun MessageBubble(role: String, text: String, player: Boolean, animate: 
                     if (player) RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp)
                     else RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp),
                 )
-                .background(if (player) EnergyViolet.copy(.2f) else RaisedSurface.copy(.88f))
+                .background(if (player) androidx.compose.ui.graphics.Color(0xFF33345F) else DeepSurface)
                 .padding(horizontal = 15.dp, vertical = 13.dp),
         ) {
-            Text(
-                when (role) {
-                    "PLAYER" -> "YOU"
-                    "SYSTEM_AI" -> "SYSTEM · AI"
-                    "SYSTEM_LOCAL" -> "SYSTEM · ON DEVICE"
-                    "SYSTEM_SAFETY" -> "SYSTEM · SAFETY"
-                    else -> "SYSTEM"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (player) EnergyViolet else EnergyCyan,
-            )
-            Spacer(Modifier.height(5.dp))
+            if (role == "SYSTEM_SAFETY") {
+                Text("Safety", style = MaterialTheme.typography.labelSmall, color = EnergyAmber)
+                Spacer(Modifier.height(4.dp))
+            }
             if (player) Text(text, style = MaterialTheme.typography.bodyLarge)
             else RobotTypewriterText(text, animate, onComplete)
         }
@@ -287,9 +276,9 @@ private fun RobotTypewriterText(text: String, animate: Boolean, onComplete: () -
 
     LaunchedEffect(text, typing) {
         if (!typing) { if (animate) currentOnComplete(); return@LaunchedEffect }
-        delay(160)
+        delay(70)
         while (visibleCharacters < text.length) {
-            visibleCharacters = (visibleCharacters + if (text.length > 360) 3 else 2).coerceAtMost(text.length)
+            visibleCharacters = (visibleCharacters + if (text.length > 280) 5 else 3).coerceAtMost(text.length)
             delay(if (text.getOrNull(visibleCharacters - 1) in listOf('.', '!', '?', '\n')) 45 else 12)
         }
         currentOnComplete()

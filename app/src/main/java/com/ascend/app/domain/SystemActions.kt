@@ -1,6 +1,17 @@
 package com.ascend.app.domain
 
-enum class SystemActionType { NONE, CREATE_HABIT, CREATE_QUEST, UPDATE_HABIT, REMOVE_HABIT, SWAP_DAYS, ADD_EXERCISE, UPDATE_EXERCISE, REMOVE_EXERCISE, SET_ALL_STRENGTH_SETS, ADD_EXERCISE_ALL }
+enum class SystemActionType { NONE, LOG_INTAKE, LOG_WEIGHT, COMPLETE_HABIT, CREATE_HABIT, CREATE_QUEST, UPDATE_HABIT, REMOVE_HABIT, SWAP_DAYS, ADD_EXERCISE, UPDATE_EXERCISE, REMOVE_EXERCISE, SET_ALL_STRENGTH_SETS, ADD_EXERCISE_ALL }
+
+data class FoodPortion(val id: String, val servings: Double)
+
+/** Only the last turn supplies slots for a short reply. No instructions are executed from chat text. */
+data class DialogFrame(
+    val topic: String,
+    val parts: List<String> = emptyList(),
+    val slot: Int = -1,
+    val meal: MealType? = null,
+    val lookup: Boolean = false,
+)
 
 data class SystemAction(
     val type: SystemActionType,
@@ -19,9 +30,12 @@ data class SystemAction(
     val minReps: Int = 8,
     val maxReps: Int = 12,
     val durationSeconds: Int = 0,
+    val foods: List<FoodPortion> = emptyList(),
+    val waterMl: Int = 0,
+    val meal: MealType = MealType.SNACKS,
 )
 
-data class SystemReply(val message: String, val action: SystemAction = SystemAction(SystemActionType.NONE))
+data class SystemReply(val message: String, val action: SystemAction = SystemAction(SystemActionType.NONE), val frame: DialogFrame? = null)
 
 /** Conservative offline command parsing for direct create/add requests. */
 object SystemCommandParser {
@@ -47,12 +61,17 @@ object SystemCommandParser {
         if (hypotheticalOpening.containsMatchIn(text)) return null
         if (!Regex("\\b(swap|switch|move|change|shift|instead)\\b").containsMatchIn(text)) return null
         if ("today" in text && Regex("\\b(tomorrow|tom)\\b").containsMatchIn(text) &&
-            Regex("\\b(rest|break|workout|train|gym|day)\\b").containsMatchIn(text)) {
+            Regex("\\b(rest|break|workout|train|gym|day|swap|switch)\\b").containsMatchIn(text)) {
             return SystemAction(SystemActionType.SWAP_DAYS, fromDate = today.toString(), toDate = today.plusDays(1).toString())
         }
         return null
     }
-    fun mayPropose(message: String) = !hypotheticalOpening.containsMatchIn(message.trim()) && !Regex("\\b(do not|don't|dont|never)\\s+(?:want to\\s+)?(add|create|change|edit|update|swap|move|remove|delete)\\b", RegexOption.IGNORE_CASE).containsMatchIn(message)
+    fun mayPropose(message: String): Boolean {
+        val text = message.trim().lowercase().replace('’', '\'')
+        return !hypotheticalOpening.containsMatchIn(text) && !Regex(
+            """\b(do not|don't|dont|did not|didn't|didnt|never|not yet|shouldn't|won't|wouldn't|avoid|cancel|no need to|forget about)\b"""
+        ).containsMatchIn(text)
+    }
     private val createWords = Regex("\\b(add|create|make|set|build|customi[sz]e)\\b", RegexOption.IGNORE_CASE)
     private val targetPattern = Regex("(\\d+(?:\\.\\d+)?)\\s*(steps?|minutes?|mins?|hours?|hrs?|ml|lit(?:er|re)s?|glasses?|reps?|pages?)", RegexOption.IGNORE_CASE)
     private val cadencePattern = Regex("\\b(every day|daily|on weekdays|weekdays|three times (?:a|per) week|3x (?:a|per) week)\\b", RegexOption.IGNORE_CASE)

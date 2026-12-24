@@ -98,7 +98,7 @@ fun ProfileSettingsScreen(
         }
 
         item {
-            AscendCard(Modifier.fillMaxWidth().reveal(1), highlighted = true) {
+            SummitPanel(Modifier.fillMaxWidth().reveal(1), muted = true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         PlayerAvatar(preferences.profileImagePath, size = 80.dp)
@@ -114,7 +114,7 @@ fun ProfileSettingsScreen(
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(profile?.displayName ?: "Player", style = MaterialTheme.typography.headlineLarge)
-                        Text("Level ${state.level.level} · ${state.level.rank.title}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text("Level ${state.level.level} · ${state.level.rank.title}", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                         Spacer(Modifier.height(8.dp))
                         StatusPill(
                             if (profile?.googleAccountEmail != null) "Cloud linked" else "Local profile",
@@ -246,7 +246,7 @@ fun ProfileSettingsScreen(
                     subtitle = "Local-first by default",
                 ) {
                     Text(
-                        "Your profile, workouts, food log and chat history remain on this device. A compact progress snapshot is uploaded only after you explicitly link Google. Compact player context is sent to Firebase AI only when you use online SYSTEM; ASCEND does not upload meal photos.",
+                        "Your profile, workouts, food log and chat history remain on this device. A compact progress snapshot is uploaded only after you explicitly link Google. SYSTEM processes chat on your device. Chat messages stay out of your progress snapshot. Google ML Kit collects API usage and performance metrics.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                     )
@@ -276,7 +276,7 @@ fun ProfileSettingsScreen(
                     subtitle = "Libraries, fonts and licenses",
                 ) {
                     Text(
-                        "AndroidX, Jetpack Compose, Kotlin, Coil, and the Firebase Android SDK use Apache License 2.0 components. Manrope and JetBrains Mono use the SIL Open Font License 1.1. Complete attribution is in THIRD_PARTY_NOTICES.md.",
+                        "AndroidX, Jetpack Compose, Kotlin, Coil, and the Firebase Android SDK use Apache License 2.0 components. Manrope and JetBrains Mono use the SIL Open Font License 1.1. On-device generation uses Google ML Kit under Google’s terms. Complete attribution is in THIRD_PARTY_NOTICES.md.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                     )

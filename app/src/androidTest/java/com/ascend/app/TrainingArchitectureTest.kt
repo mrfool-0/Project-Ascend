@@ -29,7 +29,7 @@ class TrainingArchitectureTest {
         dao.upsertExercises(listOf(ExerciseEntity("row", "Row", "Back", "DUMBBELLS")))
         dao.upsertWorkoutExercises(listOf(WorkoutExerciseEntity("link", "p0", "row", 0, 3, 8, 12)))
     }
-    private fun repository(db: AscendDatabase) = AscendRepository(db, UserPreferences(context), GoogleProgressService(context), SystemAiService(context))
+    private fun repository(db: AscendDatabase) = AscendRepository(db, UserPreferences(context), GoogleProgressService(context))
 
     @Test fun savedPlanMatchesPreviewAndProgressionSurvivesRebuildAndReorder() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AscendDatabase::class.java).build()

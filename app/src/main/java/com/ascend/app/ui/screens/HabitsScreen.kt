@@ -1,26 +1,25 @@
 package com.ascend.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.ascend.app.DashboardState
 import com.ascend.app.core.database.HabitEntity
+import com.ascend.app.domain.AscendConfig
 import com.ascend.app.domain.HabitDifficulty
+import com.ascend.app.domain.displayAmount
 import com.ascend.app.domain.HabitFrequency
 import com.ascend.app.domain.HabitType
 import com.ascend.app.ui.components.*
@@ -67,22 +66,23 @@ fun HabitsScreen(
             AscendCard(Modifier.fillMaxWidth().reveal(1), accent = EnergyEmerald, highlighted = true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StreakIndicator(state.streak.current, state.streak.longest, Modifier.weight(1f))
-                    StatusPill(if (planned == 0) "No habits today" else "$completed of $planned", if (completed == planned && planned > 0) EnergyEmerald else EnergyCyan)
+                    if (planned > 0 && completed == planned) StatusPill("All done", EnergyEmerald)
                 }
                 Spacer(Modifier.height(16.dp))
-                if (planned > 0) MacroProgressBar("Today", completed, planned, "", EnergyEmerald)
+                if (planned > 0) MacroProgressBar("Completed today", completed, planned, "", EnergyEmerald)
+                else Text("No habits scheduled today", color = TextSecondary)
                 Spacer(Modifier.height(9.dp))
-                Text("Earn up to 75 XP a day from habits.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("Earn up to ${AscendConfig.MAX_HABIT_XP_PER_DAY} XP a day from habits.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }
-        item { SectionHeader("Your habits", "${allHabits.size} active") }
+        item { SectionHeader("Your habits") }
         if (allHabits.isEmpty()) {
             item { EmptyState("Build your first habit", "Choose one action small enough to keep on a hard day.", "Create a habit", { showCreate = true }) }
         } else {
             items(allHabits, key = { it.id }) { habit ->
                 val scheduled = habit.id in scheduledIds
                 val complete = habit.id in state.habitCompletions
-                Box(Modifier.animateItem()) { HabitPanel(habit, scheduled, complete, { removing = habit }) { if (scheduled) onToggle(habit, it) } }
+                Box(if (LocalMotionEnabled.current) Modifier.animateItem() else Modifier) { HabitPanel(habit, scheduled, complete, { removing = habit }) { if (scheduled) onToggle(habit, it) } }
             }
         }
     }
@@ -100,31 +100,34 @@ fun HabitsScreen(
 
 @Composable
 private fun HabitPanel(habit: HabitEntity, scheduled: Boolean, complete: Boolean, onRemove: () -> Unit, onToggle: (Boolean) -> Unit) {
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (complete) androidx.compose.ui.graphics.Color(0xFF12312F) else DeepSurface,
+        androidx.compose.animation.core.tween(if (LocalMotionEnabled.current) 260 else 0), label = "habit state")
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = RaisedSurface.copy(.74f),
+        color = fill,
         border = androidx.compose.foundation.BorderStroke(.75.dp, if (complete) EnergyEmerald.copy(.35f) else Hairline),
-        onClick = { if (scheduled) onToggle(!complete) },
-        enabled = true,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = complete,
-                onCheckedChange = { if (scheduled) onToggle(it) },
-                enabled = scheduled,
-                colors = CheckboxDefaults.colors(checkedColor = EnergyEmerald, checkmarkColor = Void),
-            )
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f)) {
-                Text(habit.name, style = MaterialTheme.typography.titleMedium, color = if (scheduled) TextPrimary else TextSecondary)
-                Text(
-                    "${habit.target.clean()} ${habit.unit} · ${habit.frequency.readable()} · +${HabitDifficulty.valueOf(habit.difficulty).xp} XP",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).toggleable(complete, enabled = scheduled, role = Role.Checkbox, onValueChange = onToggle)
+                    .heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = complete,
+                    onCheckedChange = null,
+                    enabled = scheduled,
+                    colors = CheckboxDefaults.colors(checkedColor = EnergyEmerald, checkmarkColor = Void),
                 )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(habit.name, style = MaterialTheme.typography.titleMedium, color = if (scheduled) TextPrimary else TextSecondary)
+                    Text(habit.detail(), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
             }
-            StatusPill(if (complete) "Done" else if (scheduled) "Today" else "Rest", if (complete) EnergyEmerald else if (scheduled) EnergyCyan else TextTertiary)
+            if (!scheduled) StatusPill("Rest", TextTertiary)
             IconButton(onClick = onRemove) { Icon(Icons.Outlined.DeleteOutline, "Remove ${habit.name}", tint = TextTertiary) }
         }
     }
@@ -210,4 +213,17 @@ fun <T : Enum<T>> EnumDropdown(values: List<T>, selected: T, onSelect: (T) -> Un
     }
 }
 
-private fun Double.clean() = if (this % 1.0 == 0.0) toInt().toString() else "%.1f".format(this)
+internal fun HabitEntity.detail(): String {
+    val amount = target.displayAmount()
+    val cadence = when (frequency) {
+        "DAILY", "EVERY_DAY" -> "Daily"
+        "THREE_TIMES_WEEKLY" -> "3 days a week"
+        else -> frequency.readable()
+    }
+    val alreadyInTitle = name.contains("$amount $unit", ignoreCase = true)
+    return listOfNotNull(
+        "$amount $unit".takeUnless { unit == "done" || alreadyInTitle },
+        cadence,
+        "+${HabitDifficulty.valueOf(difficulty).xp} XP",
+    ).joinToString(" · ")
+}

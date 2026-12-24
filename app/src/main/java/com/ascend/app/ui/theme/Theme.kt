@@ -20,19 +20,19 @@ import androidx.compose.ui.unit.sp
 import com.ascend.app.R
 
 // Obsidian-first palette: high contrast where it matters, quiet everywhere else.
-val Void = Color(0xFF0D0F11)
-val DeepSurface = Color(0xFF171A1D)
-val RaisedSurface = Color(0xFF202428)
+val Void = Color(0xFF090D17)
+val DeepSurface = Color(0xFF121A2A)
+val RaisedSurface = Color(0xFF1A263D)
 val GlassSurface = DeepSurface
-val EnergyCyan = Color(0xFF7DDBEA)
-val EnergyViolet = EnergyCyan
-val EnergyEmerald = Color(0xFF82D7AE)
+val EnergyCyan = Color(0xFF83E2F5)
+val EnergyViolet = Color(0xFFB0AEFF)
+val EnergyEmerald = Color(0xFF6BE0BE)
 val EnergyAmber = Color(0xFFFFCA7A)
 val EnergyCrimson = Color(0xFFFF8793)
-val TextPrimary = Color(0xFFF2F4F5)
-val TextSecondary = Color(0xFFB6BDC4)
-val TextTertiary = Color(0xFF969FA8)
-val Hairline = Color(0xFF2E3337)
+val TextPrimary = Color(0xFFF3F6FF)
+val TextSecondary = Color(0xFFB6C3DA)
+val TextTertiary = Color(0xFF93A3C0)
+val Hairline = Color(0xFF263550)
 
 // Matching a weight does not configure the wght axis of a variable font.
 private fun variableFamily(resource: Int) = FontFamily(
@@ -44,13 +44,13 @@ val Manrope = variableFamily(R.font.manrope_variable)
 val SystemMono = variableFamily(R.font.jetbrains_mono_variable)
 
 private val AscendColors = darkColorScheme(
-    primary = EnergyViolet,
+    primary = EnergyCyan,
     onPrimary = Void,
     primaryContainer = RaisedSurface,
     onPrimaryContainer = EnergyCyan,
     secondary = EnergyCyan,
     onSecondary = Color(0xFF002B34),
-    secondaryContainer = Color(0xFF23414A),
+    secondaryContainer = Color(0xFF233F56),
     onSecondaryContainer = EnergyCyan,
     tertiary = EnergyEmerald,
     background = Void,
@@ -59,8 +59,9 @@ private val AscendColors = darkColorScheme(
     onSurface = TextPrimary,
     surfaceVariant = RaisedSurface,
     onSurfaceVariant = TextSecondary,
-    outline = Color(0xFF454B50),
-    surfaceContainerHigh = DeepSurface,
+    outline = Color(0xFF435573),
+    surfaceContainerLow = DeepSurface,
+    surfaceContainerHigh = RaisedSurface,
     surfaceContainer = DeepSurface,
     surfaceContainerHighest = RaisedSurface,
     outlineVariant = Hairline.copy(alpha = .7f),
@@ -89,8 +90,8 @@ private val AscendShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
 @Composable

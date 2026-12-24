@@ -36,6 +36,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -204,10 +209,10 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
                 navController = navController,
                 startDestination = MainDestination.HOME.route,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
-                enterTransition = { fadeIn(tween(if (motion) 240 else 0, delayMillis = if (motion) 90 else 0)) + slideInVertically(tween(if (motion) AscendMotion.Enter else 0)) { it / 35 } },
+                enterTransition = { fadeIn(tween(if (motion) 200 else 0, delayMillis = if (motion) 45 else 0)) + slideInVertically(tween(if (motion) 280 else 0)) { it / 44 } },
                 exitTransition = { fadeOut(tween(if (motion) 90 else 0)) },
-                popEnterTransition = { fadeIn(tween(if (motion) 240 else 0, delayMillis = if (motion) 90 else 0)) },
-                popExitTransition = { fadeOut(tween(if (motion) 90 else 0)) },
+                popEnterTransition = { fadeIn(tween(if (motion) 210 else 0)) },
+                popExitTransition = { fadeOut(tween(if (motion) 160 else 0)) + slideOutVertically(tween(if (motion) 200 else 0)) { it / 44 } },
             ) {
                 composable(MainDestination.HOME.route) {
                     HomeScreen(
@@ -259,36 +264,45 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
 
 @Composable
 private fun AscendBottomBar(currentRoute: String?, onSelect: (MainDestination) -> Unit) {
+    val pages = MainDestination.entries
+    val motion = LocalMotionEnabled.current
+    val index = pages.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val position by animateFloatAsState(index.toFloat(), tween(if (motion) 260 else 0), label = "tab position")
     Box(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(GlassSurface)
-                .border(.75.dp, Hairline.copy(.9f), RoundedCornerShape(16.dp))
-                .padding(4.dp).selectableGroup(),
+                .border(1.dp, Hairline, RoundedCornerShape(24.dp))
+                .padding(4.dp).selectableGroup()
+                .drawBehind {
+                    val gap = 4.dp.toPx()
+                    val width = (size.width + gap) / pages.size - gap
+                    val logical = if (layoutDirection == LayoutDirection.Rtl) pages.lastIndex - position else position
+                    drawRoundRect(RaisedSurface, Offset((width + gap) * logical, 0f),
+                        Size(width, size.height), CornerRadius(20.dp.toPx()))
+                },
                 // Expose tab selection to TalkBack, keyboard and switch-access users.
                 // The visual highlight and semantic selected state share the same source.
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             MainDestination.entries.forEach { destination ->
                 val selected = currentRoute == destination.route
-                val tint by animateColorAsState(if (selected) EnergyCyan else TextTertiary, tween(180), label = "tab tint")
-                val background by animateColorAsState(if (selected) RaisedSurface else Color.Transparent, tween(220), label = "tab surface")
+                val tint by animateColorAsState(if (selected) EnergyCyan else TextTertiary, tween(if (motion) 180 else 0), label = "tab tint")
+                val prominence by animateFloatAsState(if (selected) 1f else .92f, tween(if (motion) 200 else 0), label = "tab icon")
                 Column(
                     Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(background)
-                        .selectable(selected = selected, role = Role.Tab) { onSelect(destination) }
-                        ,
+                        .clip(RoundedCornerShape(20.dp))
+                        .selectable(selected = selected, role = Role.Tab) { onSelect(destination) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.scale(prominence), contentAlignment = Alignment.Center) {
                         if (destination == MainDestination.SYSTEM) SystemAvatar(size = 24.dp)
                         else Icon(destination.icon, null, Modifier.size(22.dp), tint = tint)
                     }

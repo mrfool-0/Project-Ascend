@@ -312,6 +312,7 @@ data class SystemMessageEntity(
     val role: String,
     val message: String,
     val createdAt: Long,
+    @androidx.room.ColumnInfo(defaultValue = "''") val followUp: String = "",
 )
 
 data class FoodLogWithFood(

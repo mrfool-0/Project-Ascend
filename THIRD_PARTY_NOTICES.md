@@ -20,6 +20,10 @@ Copyright Google LLC. Open-source Firebase Android SDK components are distribute
 
 Google Play services, Google Identity libraries, Firebase hosted services, and related APIs are additionally governed by their applicable Google terms of service.
 
+## Google ML Kit
+
+ASCEND uses the ML Kit Prompt API to check for an available on-device model and generate optional text replies. Google collects usage and performance metrics. See [ML Kit Terms and Privacy](https://developers.google.com/ml-kit/terms) and the linked GenAI terms.
+
 ## Manrope
 
 Copyright 2018 The Manrope Project Authors. Manrope is distributed under the SIL Open Font License 1.1. Project: <https://github.com/sharanda/manrope>

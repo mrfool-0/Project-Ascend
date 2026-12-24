@@ -19,11 +19,11 @@ object SystemEditRouter {
         val followUp = (minutes.matches(answer) || answer.all(Char::isDigit) && answer.isNotEmpty()) && priorRequest != null && priorRequest.contains("treadmill", true) && isWorkoutEdit(priorRequest)
         val text = if (followUp) "$priorRequest ${if (answer.all(Char::isDigit)) "$answer minutes" else answer}" else message
         if (!SystemCommandParser.mayPropose(text)) return null
-        if (edit.containsMatchIn(text) && compoundEdit.containsMatchIn(text)) return SystemReply("Let's make one confirmed change at a time so nothing is missed. Which change should I apply first?")
+        if (edit.find(text)?.let { compoundEdit.containsMatchIn(text.substring(it.range.last + 1)) } == true) return SystemReply("Let's make one confirmed change at a time so nothing is missed. Which change should I apply first?")
         if (Regex("\\b(remove|delete)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) && text.contains("habit", true)) {
             val candidates = habits.filter { text.contains(it.name, true) }
             val match = candidates.singleOrNull()
-                ?: return SystemReply("Which habit should I remove? Give its exact name from Habits; I will show a confirmation before removing it.")
+                ?: return SystemReply("Which habit should I remove? ${habits.joinToString { it.name }}", frame = DialogFrame("habit", listOf("Remove habit")))
             return SystemReply("Remove ${match.name} from active habits? Past completions and earned XP will stay intact.", SystemAction(SystemActionType.REMOVE_HABIT, entityId = match.id))
         }
         if (!isWorkoutEdit(text)) return null
@@ -33,14 +33,14 @@ object SystemEditRouter {
             val count = Regex("\\bto\\s+(\\d+)\\s*sets?", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
                 ?: Regex("\\b(\\d+)\\s*sets?", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
             val sets = count?.toIntOrNull()
-                ?: return SystemReply("How many working sets should each strength exercise use across your active training sessions?")
+                ?: return SystemReply("How many sets per strength exercise?", frame = DialogFrame("sets"))
             if (sets !in 1..10) return SystemReply("Use 1–10 working sets per strength exercise. What set count do you want?")
             return SystemReply("I can set every strength exercise to $sets working sets across your active protocols. Reps, cardio duration, recovery days and recorded sessions stay unchanged; review the preview first.", SystemAction(SystemActionType.SET_ALL_STRENGTH_SETS, sets = sets))
         }
         if (Regex("\\b(add|include)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) && text.contains("treadmill", true)) {
-            if (!all.containsMatchIn(text)) return SystemReply("Which training protocol should receive the treadmill block—or should it go in every active training session?")
+            if (!all.containsMatchIn(text)) return SystemReply("Which workout should get the treadmill block? Name one or say “all sessions”.", frame = DialogFrame("scope", listOf(text)))
             val duration = minutes.find(text)?.groupValues?.get(1)?.toIntOrNull()
-                ?: return SystemReply("How many minutes of treadmill should I add to each active training session? I will add a timed workout block—not a habit—and leave recovery days unchanged.")
+                ?: return SystemReply("How many minutes of treadmill should I add to each training session?", frame = DialogFrame("treadmill", listOf(text)))
             if (duration !in 1..120) return SystemReply("Choose a treadmill duration from 1 to 120 minutes per session. How many minutes do you want?")
             return SystemReply("Add a $duration-minute treadmill block to every active training protocol? Existing treadmill blocks will not be duplicated; pace and incline remain your choice.", SystemAction(SystemActionType.ADD_EXERCISE_ALL, name = "Treadmill", sets = 1, minReps = 1, maxReps = 1, durationSeconds = duration * 60))
         }

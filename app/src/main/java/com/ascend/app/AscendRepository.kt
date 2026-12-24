@@ -1,17 +1,16 @@
 package com.ascend.app
 
 import com.ascend.app.cloud.GoogleProgressService
-import com.ascend.app.cloud.SystemAiService
 import com.ascend.app.cloud.SystemActionJson
 import androidx.room.withTransaction
 import com.ascend.app.core.database.*
 import com.ascend.app.core.datastore.AppPreferences
 import com.ascend.app.core.datastore.UserPreferences
 import com.ascend.app.domain.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
@@ -104,7 +103,7 @@ class AscendRepository(
     private val database: AscendDatabase,
     val preferences: UserPreferences,
     private val cloudProgress: GoogleProgressService,
-    private val systemAi: SystemAiService,
+    private val conversationModel: Conversation? = null,
 ) {
     private val dao get() = database.dao()
     val training = TrainingStore(database)
@@ -113,6 +112,7 @@ class AscendRepository(
     fun exerciseCatalog() = dao.observeExercises()
     fun pendingProposal() = dao.observeProposal()
     private val dailySummaryMutex = Mutex()
+    private val chatMutex = Mutex()
     private val workoutMutex = Mutex()
 
     fun preferencesFlow(): Flow<AppPreferences> = preferences.values
@@ -274,30 +274,69 @@ class AscendRepository(
 
     suspend fun findFoodByBarcode(barcode: String): FoodEntity? = dao.foodByBarcode(barcode.trim())
 
-    suspend fun sendSystemMessage(message: String, tone: SystemTone, date: LocalDate) {
-        val clean = message.trim()
-        require(clean.isNotEmpty() && clean.length <= 500) { "Message must be between 1 and 500 characters" }
-        val profile = dao.observeProfile().first() ?: error("Complete player setup before using SYSTEM")
-        val target = dao.observeNutritionTarget().first() ?: error("Nutrition targets are unavailable")
-        val conversation = dao.recentSystemMessages(16).sortedBy { it.createdAt }
-        val conversationHistory = conversation.filter { it.role == "PLAYER" }.map { it.message }
+    suspend fun sendSystemMessage(message: String, tone: SystemTone, date: LocalDate) = withContext(Dispatchers.Default) {
+        chatMutex.withLock { handleTurn(message.trim(), tone, date) }
+    }
+
+    private suspend fun handleTurn(clean: String, tone: SystemTone, date: LocalDate) {
+        require(clean.length in 1..500) { "Message must be between 1 and 500 characters" }
+        val conversation = dao.recentSystemMessages(16).asReversed()
+            .filter { now() - it.createdAt in 0L..900_000L && java.time.Instant.ofEpochMilli(it.createdAt)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate() == date }
+        val last = conversation.lastOrNull()
+        val previous = last?.let { SystemActionJson.decodeFrame(it.followUp) }
+        val pending = dao.observeProposal().first()
+        val text = clean.lowercase().trim(' ', '.', '!', '?').replace('’', '\'')
         dao.insertSystemMessage(SystemMessageEntity(id(), "PLAYER", clean, now()))
         try {
-        val pending = dao.observeProposal().first()
-        if (pending != null && clean.lowercase().trim(' ', '.', '!') in setOf("yes", "confirm", "do it", "go ahead", "make the change", "okay change it")) {
-            confirmSystemProposal(pending.id, true)
-            return
+            val safety = SystemEngine.requiresImmediateSafetyResponse(clean)
+            val cancel = text in setOf("cancel", "cancel it", "no", "keep it", "never mind", "nevermind", "forget it", "stop", "don't", "dont", "no thanks")
+            val confirm = text in setOf("yes", "confirm", "yes please", "yes do it", "yes, do it", "do it", "save", "save it", "go ahead", "make the change", "okay change it", "confirm change")
+            if (!safety && pending != null && (cancel || confirm && last?.role == "SYSTEM_PREVIEW")) {
+                confirmSystemProposal(pending.id, confirm)
+                return
+            }
+            // A new topic invalidates the previous confirmation. Never attach an unrelated “yes” to an old card.
+            if (pending != null) dao.supersedeProposals()
+            val response = if (cancel && (previous?.topic in setOf("food", "treadmill", "scope", "workout", "habit", "weight") || text == "cancel")) {
+                SystemReply("Canceled. Nothing was saved.")
+            } else routeTurn(clean, tone, date, previous, conversation, safety)
+            val preview = response.action.type != SystemActionType.NONE && !safety
+            database.withTransaction {
+                if (preview) proposeSystemAction(response.action, date)
+                val role = when { safety -> "SYSTEM_SAFETY"; preview -> "SYSTEM_PREVIEW"; else -> "SYSTEM_LOCAL" }
+                dao.insertSystemMessage(SystemMessageEntity(id(), role, response.message, now(), SystemActionJson.encodeFrame(response.frame)))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            dao.supersedeProposals()
+            val message = when (error) {
+                is IllegalArgumentException, is IllegalStateException -> error.message?.takeIf { it.length < 200 }
+                else -> null
+            }
+            dao.insertSystemMessage(SystemMessageEntity(id(), "SYSTEM_LOCAL",
+                message ?: "I couldn’t finish that request. Try a smaller change or ask for help.", now()))
         }
-        if (pending != null && clean.lowercase().trim(' ', '.', '!') in setOf("cancel", "no", "keep it", "never mind")) {
-            confirmSystemProposal(pending.id, false)
-            return
-        }
-        val totals = dao.observeFoodLogs(date.toString()).first().toTotals()
+    }
+
+    private suspend fun routeTurn(
+        clean: String, tone: SystemTone, date: LocalDate, previous: DialogFrame?,
+        conversation: List<SystemMessageEntity>, safety: Boolean,
+    ): SystemReply {
+        val profile = dao.observeProfile().first() ?: return SystemReply("Complete player setup to use SYSTEM.")
+        val target = dao.observeNutritionTarget().first() ?: return SystemReply("Set your nutrition targets to use SYSTEM.")
+        val conversationHistory = conversation.filter { it.role == "PLAYER" }.map { it.message }
+        val logs = dao.observeFoodLogs(date.toString()).first()
+        val totals = logs.toTotals()
         val summary = dao.dailySummary(date.toString()) ?: emptySummary(date)
         val recentStart = date.minusDays(6)
         val recentSummaries = dao.dailySummariesBetween(recentStart.toString(), date.toString())
-        val scheduledDays = profile.workoutDays.split(',').mapNotNull { it.toIntOrNull() }.map { DayOfWeek.of(it) }.toSet()
-        val todayTemplate = training.day(date).template
+        val templates = dao.observeTemplates().first()
+        val overrides = dao.observeDayOverrides().first()
+        val records = dao.observeWorkoutHistory().first()
+        fun day(value: LocalDate) = TrainingSchedule.resolve(profile, templates, overrides, records, value)
+        val todayTemplate = day(date).template
         val workout = todayTemplate?.name ?: "RECOVERY PROTOCOL"
         val todayExercises = todayTemplate?.takeUnless { it.isRecovery }?.let { template ->
             dao.templateExercises(template.id).map { detail ->
@@ -310,7 +349,7 @@ class AscendRepository(
                 )
             }
         }.orEmpty()
-        val tomorrowWorkout = training.day(date.plusDays(1)).template?.name ?: "RECOVERY PROTOCOL"
+        val tomorrowWorkout = day(date.plusDays(1)).template?.name ?: "RECOVERY PROTOCOL"
         val systemContext = SystemContext(
             playerName = profile.displayName,
             objective = Objective.valueOf(profile.objective),
@@ -328,7 +367,7 @@ class AscendRepository(
             bmr = target.estimatedBmr,
             carbohydrateTarget = target.carbohydrateGrams,
             fatTarget = target.fatGrams,
-            weeklySplit = dao.observeTemplates().first()
+            weeklySplit = templates
                 .filter { it.active && !it.isRecovery }
                 .sortedBy { it.rotationIndex }
                 .joinToString(" → ") { it.name },
@@ -341,93 +380,141 @@ class AscendRepository(
             averageCompletionLast7 = (recentSummaries.sumOf { it.completionPercent } / 7.0).toInt(),
             workoutsLast7 = dao.completedTrainingCountBetween(recentStart.toString(), date.toString()),
             recentPlayerMessages = conversationHistory,
-            actionContext = buildActionContext(date),
+            carbsLogged = totals.carbs, fatLogged = totals.fat,
         )
-        val localResponse = SystemEngine.respond(
-            clean,
-            systemContext,
-            tone,
-        )
-        val safetyOverride = SystemEngine.requiresImmediateSafetyResponse(clean)
-        val directEdit = SystemEditRouter.resolve(clean, dao.observeHabits().first(),
-            conversationHistory.lastOrNull().takeIf { conversation.lastOrNull()?.message?.contains("How many minutes of treadmill", true) == true })
-        val greeting = Regex("^(hi+|hello+|hey+)( system)?[!. ]*$", RegexOption.IGNORE_CASE).matches(clean)
-        val aiResponse = if (!safetyOverride && directEdit == null && !greeting && systemAi.isConfigured) {
-            withTimeoutOrNull(30_000) { systemAi.respond(clean, systemContext, tone, conversation) }
-        } else {
-            null
+        if (safety) return SystemReply(SystemEngine.respond(clean, systemContext, tone))
+        val habits = dao.observeHabits().first()
+        val text = clean.lowercase().replace('’', '\'').trim(' ', '.', '?', '!')
+        if (text.isBlank()) return SystemReply("I’m here. Tell me what happened today.")
+        if (text in setOf("tomorrow", "and tomorrow", "tomorrow's workout", "what about tomorrow", "what do i train tomorrow", "what should i train tomorrow")) {
+            val template = day(date.plusDays(1)).template
+            val movements = if (template == null || template.isRecovery) "" else dao.templateExercises(template.id).joinToString("\n") { (link, exercise) ->
+                val targetText = if (link.durationSeconds > 0) "${link.durationSeconds / 60} min" else "${link.targetSets} × ${link.minReps}–${link.maxReps}"
+                "${exercise.name} · $targetText"
+            }
+            return SystemReply("Tomorrow · $tomorrowWorkout\n$movements".trim())
         }
-        val aiReply = aiResponse?.getOrNull()
-        if (!safetyOverride && directEdit == null && !greeting && aiResponse == null && systemAi.isConfigured) systemAi.reportTimeout()
-        val systemReply = directEdit ?: aiReply
-            ?: SystemReply(localResponse, SystemCommandParser.parse(clean) ?: SystemAction(SystemActionType.NONE))
-        // Model output is a proposal, never write authority. A later explicit confirmation is required.
-        val authorizedAction = if (safetyOverride || !SystemCommandParser.mayPropose(clean)) null else
-            if (directEdit != null) directEdit.action.takeIf { it.type != SystemActionType.NONE }
-            else (SystemCommandParser.parseSwap(clean, date) ?: aiReply?.action?.takeIf { it.type != SystemActionType.NONE } ?: SystemCommandParser.parseHabitUpdate(clean, dao.observeHabits().first()) ?: SystemCommandParser.parse(clean))
-                ?.takeIf { SystemEditRouter.permits(clean, it) }
-        val actionReceipt = authorizedAction?.let { action ->
-            runCatching { proposeSystemAction(action, date); "CHANGE READY // Review the confirmation card. Nothing has changed yet." }
-                .getOrElse { "NO CHANGE // " + (it.message ?: "The proposal could not be validated.") }
+        if (text in setOf("what's first", "where do i start", "first exercise", "how do i start", "what's my first exercise") && todayExercises.isNotEmpty()) {
+            val first = todayExercises.first()
+            val dose = if (first.durationSeconds > 0) "${first.durationSeconds / 60} min" else "${first.sets} sets of ${first.minReps}–${first.maxReps} reps"
+            return SystemReply("Warm up for about ${TrainingGuide.WARM_UP} minutes. Start with ${first.name} · $dose. ${TrainingGuide.cue(first.name, "")}")
         }
-        val coaching = if (directEdit != null) directEdit.message else if (aiReply == null && actionReceipt != null) {
-            if (actionReceipt.startsWith("CHANGE READY")) "Request understood. Review the exact change below and confirm when ready."
-            else "Your request needs an adjustment before it can be applied."
-        } else if (SystemEditRouter.isWorkoutEdit(clean) && authorizedAction == null && aiReply == null) {
-            "I understand this is a workout edit, not a habit. Tell me the exercise and protocol, or say ‘set all sessions to 3 sets’ / ‘add 10 minutes of treadmill to all sessions’. No changes have been made."
-        } else if (aiReply != null && !SystemEditRouter.permits(clean, aiReply.action)) {
-            "That request is a workout change. I will not create a habit or silently change only one session. Which exercise and prescription should be applied across your protocols? Nothing has changed."
-        } else systemReply.message
-        val response = listOfNotNull(coaching, actionReceipt).joinToString("\n\n")
-        val responseRole = when {
-            safetyOverride -> "SYSTEM_SAFETY"
-            aiResponse?.isSuccess == true -> "SYSTEM_AI"
-            directEdit != null || greeting -> "SYSTEM_ACTION"
-            else -> "SYSTEM_LOCAL"
+        val mayEdit = SystemCommandParser.mayPropose(text)
+        if (mayEdit) {
+            val prior = previous?.parts?.firstOrNull()
+            val command = when {
+                previous?.topic == "scope" && text in setOf("all", "every session", "all sessions", "all of them", "all workouts", "every workout") -> "$prior to all sessions"
+                previous?.topic == "habit" && (text in habits.map { it.name.lowercase() } || !text.contains(Regex("""\b(hi|hello|how|what|why|hey|log|workout|food|ate|drank)\b"""))) -> "$prior $clean"
+                previous?.topic == "sets" && Regex("""\d{1,2}( sets?)?""").matches(text) -> "set all sessions to ${text.substringBefore(' ')} sets"
+                else -> clean
+            }
+            val swap = SystemCommandParser.parseSwap(command, date)
+            if (swap != null) return SystemReply("Here’s the week-only swap. Review both days before confirming.", swap)
+            val edit = SystemEditRouter.resolve(command, habits, prior.takeIf { previous?.topic == "treadmill" })
+            if (edit != null && edit.frame?.topic != "scope") return edit
+            val parsed = SystemCommandParser.parseHabitUpdate(command, habits) ?: SystemCommandParser.parse(command)
+            if (parsed != null && SystemEditRouter.permits(command, parsed)) return SystemReply("Review this change before I apply it.", parsed)
+            if (Regex("""^(?:please )?(?:add|create|make)(?: a| an| one)? (?:habit|quest)$""").matches(text)) {
+                return SystemReply("What should I call it? You can include a daily target, like “read 10 pages”.", frame = DialogFrame("habit", listOf(clean)))
+            }
         }
-        delay(420)
-        dao.insertSystemMessage(SystemMessageEntity(id(), responseRole, response, now() + 1))
-        } catch (failure: Throwable) {
-            if (failure is CancellationException) throw failure
-            dao.insertSystemMessage(
-                SystemMessageEntity(
-                    id(),
-                    "SYSTEM_LOCAL",
-                    "Signal interrupted. I could not finish that response. Your data was not changed; try the request again.",
-                    now() + 1,
-                ),
-            )
+        val repeat = Regex("""^(?:copy|repeat|log|same as) yesterday'?s? (breakfast|lunch|dinner|snacks?)(?: for today)?$""").matchEntire(text)
+        val saved = Regex("""^(?:log|add|record) (?:my )?saved meal (.+?)(?: for (breakfast|lunch|dinner|snacks?))?$""").matchEntire(text)
+        if (repeat != null || saved != null) {
+            val section = repeat?.groupValues?.get(1) ?: saved!!.groupValues[2]
+            val meal = when (section) {
+                "" -> suggestedMeal()
+                "snack" -> MealType.SNACKS
+                else -> MealType.valueOf(section.uppercase())
+            }
+            val items = if (repeat != null) {
+                dao.foodLogsForDate(date.minusDays(1).toString()).filter { it.mealType == meal.name }.map { FoodPortion(it.foodId, it.servings) }
+            } else {
+                val matches = dao.observeSavedMeals().first().filter { it.name.equals(saved!!.groupValues[1], true) }
+                val match = matches.singleOrNull() ?: return SystemReply("Which saved meal? Use the exact name shown in Nutrition.")
+                dao.savedMealItems(match.id).map { FoodPortion(it.foodId, it.servings) }
+            }
+            if (items.isEmpty()) return SystemReply("I couldn’t find any items in that meal. Tell me what you had.")
+            return SystemReply("Here’s what I can copy to today.", SystemAction(SystemActionType.LOG_INTAKE,
+                fromDate = date.toString(), foods = items, meal = meal))
         }
+        val completed = dao.observeHabitCompletions(date.toString()).first().filter { it.completed }.map { it.habitId }.toSet()
+        val week = (0L..6L).joinToString("\n") {
+            val entry = day(WeekRules.monday(date).plusDays(it))
+            "${entry.date.dayOfWeek.name.take(3)} · ${entry.template?.name ?: "Unscheduled"}${if (entry.completed) " ✓" else ""}"
+        }
+        val intake = logs.groupBy { it.log.mealType }.entries.joinToString("\n") { (meal, items) ->
+            meal.lowercase().replaceFirstChar(Char::uppercase) + " · " + items.joinToString { row ->
+                "${row.food.name} ${(row.food.servingQuantity * row.log.servings).displayAmount()} ${row.food.servingUnit}"
+            }
+        }
+        CoachDialog.answer(clean, previous, systemContext, tone, date, habits.filter { it.scheduledOn(date) },
+            completed, intake, week, profile.currentWeightKg)?.let { return it }
+        if (mayEdit && (SystemEditRouter.isWorkoutEdit(text) || previous?.topic in setOf("scope", "workout") || Regex("""\b(add|remove|update|edit|change|delete)\b""").containsMatchIn(text))) {
+            val plans = templates.filter { it.active && !it.isRecovery }.associateWith { dao.templateExercises(it.id) }
+            WorkoutChat.resolve(clean, previous, plans, todayTemplate?.id)?.let { return it }
+        }
+        val foodChat = FoodChat(dao.observeFoods().first(), date, suggestedMeal())
+        if (Regex("""\b(what (?:can|should|could) i eat|(?:give|suggest|recommend) (?:me )?(?:a |some )?(?:high.protein |protein )?(?:meal|snack|food)|(?:lunch|dinner|breakfast|snack|meal) ideas?|i(?:'m| am) hungry)\b""").containsMatchIn(text) ||
+            previous?.topic == "food" && previous.lookup && text in setOf("another", "something else", "another idea")) {
+            val options = when (profile.dietPreference) {
+                "VEGAN" -> listOf("150g tofu and 100g brown rice", "1 cup lentils and 2 rotis")
+                "VEGETARIAN" -> listOf("100g paneer and 2 rotis", "150g greek yogurt and a banana")
+                "EGGETARIAN" -> listOf("2 eggs and 2 slices of whole wheat bread", "1 cup dal and 2 rotis")
+                "NON_VEGETARIAN" -> listOf("100g chicken breast and 150g white rice", "100g salmon and 100g sweet potato")
+                else -> listOf("150g tofu and 100g brown rice", "1 cup lentils and 2 rotis")
+            }
+            val choice = options.firstOrNull { !it.startsWith(previous?.parts?.firstOrNull() ?: "-") } ?: options.last()
+            val suggestion = foodChat.respond("macros in $choice", null)
+            if (suggestion != null && suggestion.frame?.slot == -1) return suggestion.copy(message = "One option from your food list\n" + suggestion.message)
+        }
+        foodChat.respond(clean, previous)?.let { return it }
+        val local = SystemEngine.respond(clean, systemContext, tone)
+        if ((local.startsWith(SystemEngine.CLARIFY) || local.startsWith("I’m missing your meaning")) && !Regex("""\b(add|log|edit|change|swap|ate|drank|remove|delete|move|save|create|record|track|diagnose|medication|sick|ill|fever)\b""").containsMatchIn(text)) {
+            conversationModel?.answer(clean, tone, conversation)?.let { return SystemReply(it) }
+        }
+        return SystemReply(local)
     }
 
-    suspend fun clearSystemMessages() = database.withTransaction { dao.supersedeProposals(); dao.clearSystemMessages() }
-
-    private suspend fun buildActionContext(date: LocalDate): String = buildString {
-        val profile = dao.observeProfile().first()
-        appendLine("Local date: $date. Week: " + WeekRules.monday(date) + " through " + WeekRules.monday(date).plusDays(6))
-        appendLine("Equipment: " + profile?.equipment + "; experience: " + profile?.experience + "; session budget: " + profile?.sessionMinutes + " min.")
-        repeat(7) { offset -> val day = training.day(WeekRules.monday(date).plusDays(offset.toLong())); appendLine(day.date.toString() + ": " + day.template?.name + if (day.completed) " [COMPLETED / LOCKED]" else "") }
-        dao.observeTemplates().first().filter { it.active }.forEach { template ->
-            appendLine("TEMPLATE ID " + template.id + ": " + template.name)
-            dao.templateExercises(template.id).forEach { ex -> appendLine("  LINK ID " + ex.link.id + ": " + ex.exercise.name + " | " + if (ex.link.durationSeconds > 0) "${ex.link.durationSeconds} seconds (timed cardio)" else "${ex.link.targetSets} sets | ${ex.link.minReps}-${ex.link.maxReps} reps") }
-        }
-        dao.observeHabits().first().forEach { appendLine("HABIT ID " + it.id + ": " + it.name + " | target " + it.target + " " + it.unit + " | " + it.frequency + " | " + it.difficulty) }
+    suspend fun clearSystemMessages() = chatMutex.withLock {
+        database.withTransaction { dao.supersedeProposals(); dao.clearSystemMessages() }
     }
 
-    private suspend fun actionFingerprint(): String {
-        val state = listOf(LocalDate.now(), dao.observeProfile().first(), dao.observeTemplates().first(), dao.observeDayOverrides().first(), dao.observeAllWorkoutExercises().first(), dao.observeHabits().first()).joinToString("|")
+    private suspend fun actionFingerprint(action: SystemAction): String {
+        val state = listOf(LocalDate.now(), dao.observeProfile().first(), dao.observeTemplates().first(), dao.observeDayOverrides().first(), dao.observeAllWorkoutExercises().first(), dao.observeHabits().first(),
+            if (action.type == SystemActionType.LOG_INTAKE) listOf(dao.observeFoodLogs(action.fromDate).first(),
+                action.foods.map { dao.foodById(it.id) }, dao.dailySummary(action.fromDate)?.waterMl) else null,
+            if (action.type == SystemActionType.COMPLETE_HABIT) dao.observeHabitCompletions(action.fromDate).first() else null,
+        ).joinToString("|")
         return java.security.MessageDigest.getInstance("SHA-256").digest(state.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
     suspend fun proposeSystemAction(action: SystemAction, date: LocalDate = LocalDate.now()) = database.withTransaction {
         val description = describeAction(action, date)
         dao.supersedeProposals()
-        dao.upsertProposal(SystemProposalEntity(id(), SystemActionJson.encode(action), description, actionFingerprint(), now()))
+        dao.upsertProposal(SystemProposalEntity(id(), SystemActionJson.encode(action), description, actionFingerprint(action), now()))
     }
 
     private suspend fun describeAction(a: SystemAction, date: LocalDate): String {
         require(a.target.isFinite() && a.target in .1..100_000.0 && a.unit.length in 1..20) { "Invalid target or unit." }
         return when (a.type) {
+            SystemActionType.LOG_INTAKE -> {
+                require(a.fromDate == date.toString()) { "The day changed. Ask for a fresh food preview." }
+                require(a.foods.size <= 10 && a.waterMl in 0..2000 && (a.foods.isNotEmpty() || a.waterMl > 0)) { "Check the amounts and try again." }
+                require(a.foods.all { it.servings > 0 && it.servings <= 100 }) { "Check the serving sizes." }
+                require((dao.dailySummary(a.fromDate)?.waterMl ?: 0) + a.waterMl <= 10_000) { "This exceeds the daily water logging limit." }
+                FoodChat.summary(a, dao.observeFoods().first())
+            }
+            SystemActionType.LOG_WEIGHT -> {
+                require(a.fromDate == date.toString() && a.target in 25.0..400.0) { "Check the date and weight." }
+                "Today’s weight · ${a.target.displayAmount()} kg"
+            }
+            SystemActionType.COMPLETE_HABIT -> {
+                val habit = dao.observeHabits().first().singleOrNull { it.id == a.entityId }
+                require(a.fromDate == date.toString() && habit != null && habit.scheduledOn(date)) { "This habit isn’t scheduled today." }
+                require(dao.observeHabitCompletions(a.fromDate).first().none { it.habitId == a.entityId && it.completed }) { "This habit is already complete." }
+                "Today · ${habit.name} · ${habit.target.displayAmount()} ${habit.unit}"
+            }
             SystemActionType.REMOVE_HABIT -> {
                 val habit = dao.observeHabits().first().singleOrNull { it.id == a.entityId } ?: error("Choose an active habit.")
                 "Remove ${habit.name} from active habits and future reminders. Past completions and earned XP stay intact."
@@ -470,20 +557,49 @@ class AscendRepository(
         }
     }
 
-    suspend fun confirmSystemProposal(proposalId: String, accept: Boolean) = database.withTransaction {
-        val pending = dao.proposalById(proposalId) ?: error("Proposal no longer exists.")
-        require(pending.status == "PENDING") { "This proposal has already been handled." }
-        val receipt = if (!accept) "CHANGE CANCELED // Your plan is unchanged." else {
-            require(now() - pending.createdAt in 0..900_000 && pending.fingerprint == actionFingerprint()) { "Your plan changed or this proposal expired. Ask SYSTEM for a fresh preview." }
+    suspend fun confirmSystemProposal(proposalId: String, accept: Boolean) = dailySummaryMutex.withLock {
+        val changedDailyLog = database.withTransaction {
+            val pending = dao.proposalById(proposalId) ?: error("Proposal no longer exists.")
+            require(pending.status == "PENDING") { "This proposal has already been handled." }
             val action = SystemActionJson.decode(pending.payload)
-            describeAction(action, LocalDate.now())
-            executeSystemAction(action)
+            val date = LocalDate.now()
+            val receipt = if (!accept) "Canceled. Nothing was saved." else {
+                require(now() - pending.createdAt in 0..900_000 && pending.fingerprint == actionFingerprint(action)) {
+                    "Your data changed or the preview expired. Ask for a fresh preview."
+                }
+                describeAction(action, date)
+                executeSystemAction(action, date)
+            }
+            val refresh = accept && action.type in setOf(SystemActionType.LOG_INTAKE, SystemActionType.COMPLETE_HABIT, SystemActionType.LOG_WEIGHT)
+            if (refresh) refreshDailyStateLocked(date, sync = false)
+            dao.upsertProposal(pending.copy(status = if (accept) "APPLIED" else "CANCELED"))
+            dao.insertSystemMessage(SystemMessageEntity(id(), "SYSTEM_ACTION", receipt, now()))
+            refresh
         }
-        dao.upsertProposal(pending.copy(status = if (accept) "APPLIED" else "CANCELED"))
-        dao.insertSystemMessage(SystemMessageEntity(id(), "SYSTEM_ACTION", receipt, now()))
+        if (changedDailyLog) dao.observeNutritionTarget().first()?.let { syncProgress(it) }
     }
 
-    private suspend fun executeSystemAction(action: SystemAction): String = when (action.type) {
+    private suspend fun executeSystemAction(action: SystemAction, date: LocalDate): String = when (action.type) {
+        SystemActionType.LOG_INTAKE -> {
+            val snapshot = FoodChat.summary(action, dao.observeFoods().first())
+            action.foods.forEach { portion ->
+                dao.insertFoodLog(FoodLogEntity(id(), portion.id, action.fromDate, action.meal.name, portion.servings, now()))
+            }
+            if (action.waterMl > 0) {
+                val old = dao.dailySummary(action.fromDate) ?: emptySummary(date)
+                dao.upsertDailySummary(old.copy(waterMl = old.waterMl + action.waterMl))
+            }
+            "Logged in Nutrition.\n$snapshot"
+        }
+        SystemActionType.LOG_WEIGHT -> {
+            addWeight(action.target, date, "SYSTEM")
+            "Recorded ${action.target.displayAmount()} kg in Progress."
+        }
+        SystemActionType.COMPLETE_HABIT -> {
+            val habit = dao.observeHabits().first().single { it.id == action.entityId }
+            writeHabitCompletion(habit, true, habit.target, date)
+            "Completed ${habit.name} for today."
+        }
         SystemActionType.REMOVE_HABIT -> {
             require(dao.archiveHabit(action.entityId) == 1) { "Habit is no longer active." }
             "HABIT REMOVED // Removed from active habits and future reminders. Past completions and earned XP retained."
@@ -666,17 +782,21 @@ class AscendRepository(
 
     suspend fun setHabitCompletion(habit: HabitEntity, completed: Boolean, value: Double, date: LocalDate) {
         dailySummaryMutex.withLock {
-            if (completed) {
-                dao.upsertHabitCompletion(HabitCompletionEntity(id(), habit.id, date.toString(), value.coerceAtLeast(habit.target), true, now()))
-                val used = dao.habitXpForDate(date.toString())
-                val requested = HabitDifficulty.valueOf(habit.difficulty).xp
-                val award = minOf(requested, (AscendConfig.MAX_HABIT_XP_PER_DAY - used).coerceAtLeast(0))
-                if (award > 0) awardXp(XpSourceType.HABIT, habit.id, date, award, habit.name)
-            } else {
-                dao.deleteHabitCompletion(habit.id, date.toString())
-                dao.deleteXp(XpSourceType.HABIT.name, habit.id, date.toString())
-            }
+            writeHabitCompletion(habit, completed, value, date)
             refreshDailyStateLocked(date)
+        }
+    }
+
+    private suspend fun writeHabitCompletion(habit: HabitEntity, completed: Boolean, value: Double, date: LocalDate) {
+        if (completed) {
+            dao.upsertHabitCompletion(HabitCompletionEntity(id(), habit.id, date.toString(), value.coerceAtLeast(habit.target), true, now()))
+            val used = dao.habitXpForDate(date.toString())
+            val requested = HabitDifficulty.valueOf(habit.difficulty).xp
+            val award = minOf(requested, (AscendConfig.MAX_HABIT_XP_PER_DAY - used).coerceAtLeast(0))
+            if (award > 0) awardXp(XpSourceType.HABIT, habit.id, date, award, habit.name)
+        } else {
+            dao.deleteHabitCompletion(habit.id, date.toString())
+            dao.deleteXp(XpSourceType.HABIT.name, habit.id, date.toString())
         }
     }
 
@@ -754,7 +874,7 @@ class AscendRepository(
         refreshDailyStateLocked(date)
     }
 
-    private suspend fun refreshDailyStateLocked(date: LocalDate) {
+    private suspend fun refreshDailyStateLocked(date: LocalDate, sync: Boolean = true) {
         val target = dao.observeNutritionTarget().first() ?: return
         val totals = dao.observeFoodLogs(date.toString()).first().toTotals()
         val habits = dao.observeHabits().first().filter { it.scheduledOn(date) }
@@ -794,6 +914,10 @@ class AscendRepository(
                 ),
             )
         }
+        if (sync) syncProgress(target)
+    }
+
+    private suspend fun syncProgress(target: NutritionTargetEntity) {
         val profile = dao.observeProfile().first()
         if (profile != null) {
             // Local logging succeeds even if cloud is unavailable. Profile offers an explicit retry.

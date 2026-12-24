@@ -337,8 +337,12 @@ private fun InitializationIntro() {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text("Which days can you train?", style = MaterialTheme.typography.displayMedium)
         Text("Choose your schedule, equipment and goals. Review every session before you save.", color = TextSecondary)
-        AscendCard(Modifier.fillMaxWidth()) {
+        com.ascend.app.ui.components.SummitPanel(Modifier.fillMaxWidth()) {
             Text("Example week", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Text("3 days", style = MaterialTheme.typography.displayMedium)
+            Text("Full body · 30 min each", color = TextSecondary)
+            Spacer(Modifier.height(12.dp))
             Spacer(Modifier.height(12.dp))
             WeekSchedule("1,3,5", LocalDate.now())
             Spacer(Modifier.height(16.dp))

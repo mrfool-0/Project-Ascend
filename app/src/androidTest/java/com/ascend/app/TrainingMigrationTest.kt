@@ -38,11 +38,14 @@ class TrainingMigrationTest {
             sqlite.execSQL("INSERT INTO exercise VALUES ('row','Row','Back','DUMBBELLS')")
             sqlite.execSQL("INSERT INTO workout_session VALUES ('session','old','2026-09-08',0,1,'kept')")
             sqlite.execSQL("INSERT INTO workout_set VALUES ('set','session','row',1,10,8,1,1)")
+            sqlite.execSQL("INSERT INTO coach_message VALUES ('test','PLAYER','keep my chat',1)")
             sqlite.version = 4
         }
-        val db = Room.databaseBuilder(context, AscendDatabase::class.java, name).addMigrations(AscendDatabase.MIGRATION_4_5, AscendDatabase.MIGRATION_5_6, AscendDatabase.MIGRATION_6_7, AscendDatabase.MIGRATION_7_8).build()
+        val db = Room.databaseBuilder(context, AscendDatabase::class.java, name).addMigrations(AscendDatabase.MIGRATION_4_5, AscendDatabase.MIGRATION_5_6, AscendDatabase.MIGRATION_6_7, AscendDatabase.MIGRATION_7_8, AscendDatabase.MIGRATION_8_9).build()
         try {
             val profile = requireNotNull(db.dao().observeProfile().first())
+            assertEquals("keep my chat", db.dao().recentSystemMessages().single().message)
+            assertEquals("", db.dao().recentSystemMessages().single().followUp)
             assertEquals("TEST", profile.displayName)
             assertEquals("FULL_BODY", profile.focusAreas)
             assertEquals(45, profile.sessionMinutes)

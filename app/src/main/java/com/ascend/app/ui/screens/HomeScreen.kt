@@ -10,7 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -86,7 +87,8 @@ fun HomeScreen(
         }
 
         item {
-            val effectiveDays = if (week.isEmpty()) state.profile?.workoutDays.orEmpty() else week.filter { it.template?.isRecovery == false }.joinToString(",") { it.date.dayOfWeek.value.toString() }
+            val effectiveDays = if (week.isEmpty()) state.profile?.workoutDays.orEmpty()
+                else week.filter { it.template?.isRecovery == false }.joinToString(",") { it.date.dayOfWeek.value.toString() }
             TodayQuestCard(todayTemplate, workoutDone, workoutStarted, effectiveDays, currentDate, week.filter { it.completed }.map { it.date.dayOfWeek }.toSet(), onStartWorkout)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onOpenTraining) { Text("View & edit training plan", color = EnergyCyan) }
@@ -99,21 +101,21 @@ fun HomeScreen(
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SnapshotTile(
-                    "Energy",
+                    "Energy", state.nutrition.calories.toFloat() / (state.target?.calories ?: 1).coerceAtLeast(1), EnergyViolet,
                     state.nutrition.calories.toString(),
                     "of ${state.target?.calories ?: 0} kcal",
                     onOpenNutrition,
                     Modifier.weight(1f),
                 )
                 SnapshotTile(
-                    "Hydration",
+                    "Hydration", state.waterMl.toFloat() / (state.target?.waterMl ?: 1).coerceAtLeast(1), EnergyCyan,
                     "${state.waterMl / 1000f}".trimEnd('0').trimEnd('.') + " L",
                     "of ${((state.target?.waterMl ?: 0) / 1000f)} L",
                     onOpenNutrition,
                     Modifier.weight(1f),
                 )
                 SnapshotTile(
-                    "Habits",
+                    "Habits", habitsDone.toFloat() / habitTotal.coerceAtLeast(1), EnergyEmerald,
                     "$habitsDone/$habitTotal",
                     if (habitTotal == 0) "Create one" else "completed",
                     onOpenHabits,
@@ -137,6 +139,7 @@ fun HomeScreen(
         }
 
         item {
+            Spacer(Modifier.height(12.dp))
             SectionHeader("Quick actions")
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -199,22 +202,23 @@ fun HomeScreen(
 
 @Composable
 private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, started: Boolean, days: String, date: LocalDate, completed: Set<DayOfWeek>, onStart: () -> Unit) {
-    val accent by animateColorAsState(if (complete) EnergyEmerald else EnergyViolet, tween(350), label = "quest accent")
-    AscendCard(Modifier.fillMaxWidth().reveal(1), accent = accent, highlighted = true) {
+    val motion = LocalMotionEnabled.current
+    val accent by animateColorAsState(if (complete) EnergyEmerald else EnergyCyan, tween(if (motion) 350 else 0), label = "quest accent")
+    SummitPanel(Modifier.fillMaxWidth().reveal(1), complete) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusPill(if (complete) "Completed" else if (started) "In progress" else "Today's quest", accent)
             Spacer(Modifier.weight(1f))
-            Text("+${template?.rewardXp ?: 0} XP", style = MaterialTheme.typography.labelMedium, color = if (complete) TextTertiary else EnergyCyan)
+            if (template != null && template.name != "TRAINING PAUSED") Text("+${template.rewardXp} XP", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
         }
         Spacer(Modifier.height(24.dp))
         AnimatedContent(
-            targetState = template?.name?.split(' ')?.joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) } ?: "Preparing your protocol",
-            transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
+            targetState = template?.name?.split(' ')?.joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) } ?: "Loading…",
+            transitionSpec = { fadeIn(tween(if (motion) 250 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) },
             label = "quest title",
-        ) { title -> Text(title, style = MaterialTheme.typography.displaySmall) }
+        ) { title -> Text(title, Modifier.fillMaxWidth(.68f), style = MaterialTheme.typography.displaySmall) }
         Spacer(Modifier.height(8.dp))
         Text(
-            if (template?.name == "TRAINING PAUSED") "Review your limits in Training" else if (template?.isRecovery == true) "Recovery · ${template.estimatedMinutes} min" else "Strength · ${template?.estimatedMinutes ?: 0} min",
+            if (template == null) "Preparing your week" else if (template.name == "TRAINING PAUSED") "Review your limits in Training" else if (template.isRecovery) "Recovery · ${template.estimatedMinutes} min" else "Strength · ${template.estimatedMinutes} min",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
         )
@@ -252,12 +256,15 @@ fun WeekSchedule(days: String, date: LocalDate, modifier: Modifier = Modifier, c
 }
 
 @Composable
-private fun SnapshotTile(label: String, value: String, supporting: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SnapshotTile(label: String, ratio: Float, color: Color, value: String, supporting: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(onClick = onClick, modifier = modifier.heightIn(min = 84.dp), color = Void) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             Text(value, style = MaterialTheme.typography.headlineSmall)
-            Text(supporting, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+            Text(supporting, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Spacer(Modifier.height(4.dp))
+            val amount by animateFloatAsState(ratio.coerceIn(0f, 1f), tween(if (LocalMotionEnabled.current) 380 else 0), label = "daily total")
+            LinearProgressIndicator({ amount }, Modifier.fillMaxWidth().height(4.dp), color = color, trackColor = Hairline, drawStopIndicator = {})
         }
     }
 }
@@ -282,20 +289,21 @@ private fun QuickAction(label: String, icon: ImageVector, color: Color, onClick:
 
 @Composable
 fun HabitRow(habit: HabitEntity, complete: Boolean, onToggle: (Boolean) -> Unit) {
-    val alpha by animateFloatAsState(if (complete) .62f else 1f, spring(stiffness = 600f), label = "habit alpha")
+    val alpha by animateFloatAsState(if (complete) .62f else 1f, if (LocalMotionEnabled.current) spring(stiffness = 600f) else tween(0), label = "habit alpha")
     Row(
-        Modifier.fillMaxWidth().clickable { onToggle(!complete) }.padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().toggleable(complete, role = Role.Checkbox, onValueChange = onToggle)
+            .heightIn(min = 60.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
             complete,
-            { onToggle(it) },
+            onCheckedChange = null,
             colors = CheckboxDefaults.colors(checkedColor = EnergyEmerald, checkmarkColor = Void, uncheckedColor = TextTertiary),
         )
-        Column(Modifier.weight(1f).padding(start = 3.dp)) {
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(habit.name, style = MaterialTheme.typography.bodyLarge, color = TextPrimary.copy(alpha))
             Text(
-                "${habit.target.toInt()} ${habit.unit} · +${com.ascend.app.domain.HabitDifficulty.valueOf(habit.difficulty).xp} XP",
+                habit.detail(),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary.copy(alpha),
             )

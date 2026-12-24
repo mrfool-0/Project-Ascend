@@ -142,15 +142,16 @@ fun SystemButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         modifier = modifier.heightIn(min = 52.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
         interactionSource = source,
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (secondary) RaisedSurface else TextPrimary,
+            containerColor = if (secondary) RaisedSurface else EnergyCyan,
             contentColor = if (secondary) TextPrimary else Void,
             disabledContainerColor = Hairline,
         ),
         border = if (secondary) androidx.compose.foundation.BorderStroke(.75.dp, Hairline) else null,
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
 }
 
 @Composable
@@ -211,7 +212,7 @@ fun MetricTile(
 
 @Composable
 fun XpProgressBar(progress: LevelProgress, modifier: Modifier = Modifier) {
-    val animated by animateFloatAsState(progress.fraction, tween(800), label = "xp")
+    val animated by animateFloatAsState(progress.fraction, tween(if (LocalMotionEnabled.current) 800 else 0), label = "xp")
     Column(modifier.semantics { contentDescription = "${progress.xpIntoLevel} of ${progress.xpForNextLevel} experience points" }) {
         Box(Modifier.fillMaxWidth().height(8.dp).clip(PillShape).background(Hairline)) {
             Box(
@@ -252,7 +253,7 @@ fun RankBadge(level: Int, rank: String, modifier: Modifier = Modifier) {
 @Composable
 fun MacroProgressBar(label: String, current: Int, target: Int, unit: String, color: Color, modifier: Modifier = Modifier) {
     val fraction = if (target <= 0) 0f else (current.toFloat() / target).coerceIn(0f, 1f)
-    val animated by animateFloatAsState(fraction, tween(650), label = label)
+    val animated by animateFloatAsState(fraction, tween(if (LocalMotionEnabled.current) 650 else 0), label = label)
     Column(modifier.semantics { contentDescription = "$label $current of $target $unit" }) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
@@ -275,7 +276,7 @@ fun MacroProgressBar(label: String, current: Int, target: Int, unit: String, col
 @Composable
 fun MacroRing(label: String, current: Int, target: Int, color: Color, modifier: Modifier = Modifier, unit: String = "G") {
     val fraction = if (target <= 0) 0f else (current.toFloat() / target).coerceIn(0f, 1f)
-    val animated by animateFloatAsState(fraction, tween(800), label = label)
+    val animated by animateFloatAsState(fraction, tween(if (LocalMotionEnabled.current) 800 else 0), label = label)
     Box(modifier.aspectRatio(1f).semantics { contentDescription = "$label $current of $target $unit" }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = size.minDimension * .075f

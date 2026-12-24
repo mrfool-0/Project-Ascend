@@ -33,7 +33,8 @@ data class SystemContext(
     val averageCompletionLast7: Int = 0,
     val workoutsLast7: Int = 0,
     val recentPlayerMessages: List<String> = emptyList(),
-    val actionContext: String = "",
+    val carbsLogged: Int = 0,
+    val fatLogged: Int = 0,
 )
 
 data class SystemExercisePrescription(
@@ -167,18 +168,23 @@ object SystemEngine {
     }
 
     private fun workoutResponse(context: SystemContext, tone: SystemTone): String {
+        if (context.todayWorkout == TrainingGuide.PAUSED) return "Your training is paused. Check your limits with a clinician before restarting."
+        if (context.todayWorkout == "RECOVERY PROTOCOL") return "Today is a recovery day. Tomorrow’s plan is ${context.tomorrowWorkout.lowercase()}. Say “my week” to see the schedule."
         val limitation = context.injuries.activeDescription()
-        val focus = context.focusAreas.readableList().ifBlank { "your selected objective" }
-        val prescription = context.todayExercises.joinToString(" · ") { if (it.durationSeconds > 0) "${it.name} ${it.durationSeconds / 60} min" else "${it.name} ${it.sets}×${it.minReps}–${it.maxReps}" }
-            .ifBlank { "Recovery movement only" }
-        val base = "TODAY'S PROTOCOL: ${context.todayWorkout}. $prescription. It supports $focus; warm up gradually and keep 2–3 reps in reserve on early sets."
-        val safety = if (limitation == null) "Stop if a movement causes sharp or unusual pain." else "Your reported limitation is $limitation; use the programmed substitution and stop any painful movement."
-        return "$base $safety " + voice(
+        val prescription = context.todayExercises.mapIndexed { index, exercise ->
+            val dose = if (exercise.durationSeconds > 0) "${exercise.durationSeconds / 60} min"
+                else "${exercise.sets}×${exercise.minReps}–${exercise.maxReps}"
+            "${index + 1}. ${exercise.name} · $dose"
+        }.joinToString("\n").ifBlank { "Open Training to add the first exercise." }
+        val cue = voice(
             tone,
-            supportive = "A shortened, honest session still counts when energy is low.",
-            direct = "Start the warm-up before your mind opens another negotiation.",
-            ruthless = "You do not need another speech. Put the phone down, begin the warm-up, and earn the feeling you are waiting for.",
+            supportive = "Warm up gently. Take each set at your own pace.",
+            direct = "Warm up first. Keep the early sets controlled.",
+            ruthless = "Own every rep. Warm up and keep your form strict.",
         )
+        val safety = if (limitation == null) "Stop if a movement causes sharp or unusual pain."
+            else "Your reported limitation is $limitation. Use the programmed substitution and stop any painful movement."
+        return "Today · ${context.todayWorkout}\n$prescription\n\n$cue $safety"
     }
 
     private fun formResponse(context: SystemContext, input: String): String {
@@ -221,7 +227,7 @@ object SystemEngine {
     }
 
     private fun recoveryResponse(tone: SystemTone, input: String): String {
-        if (input.containsAny("fever", "sick", "ill", "vomit", "flu")) {
+        if (input.split(' ').any { it in setOf("fever", "sick", "ill", "vomit", "flu") }) {
             return "RECOVERY OVERRIDE: skip hard training while acutely ill, feverish, vomiting, or unusually weak. Rest, hydrate normally, and seek medical advice if symptoms are severe, worsening, or persistent."
         }
         if (input.containsAny("no sleep", "didn't sleep", "hardly slept", "exhausted")) {
@@ -248,7 +254,7 @@ object SystemEngine {
     private fun motivationResponse(context: SystemContext, tone: SystemTone): String {
         val reason = context.coreReason.ifBlank { "become someone who keeps promises to themselves" }
         val minimum = context.minimumPromise.ifBlank { "complete the smallest honest version of today's quest" }
-        val quote = MotivationLibrary.quotes[Math.floorMod(context.streak + reason.hashCode(), MotivationLibrary.quotes.size)]
+        val quote = MotivationLibrary.quotes[Math.floorMod(context.streak + reason.hashCode() + context.recentPlayerMessages.joinToString().hashCode(), MotivationLibrary.quotes.size)]
             .replace(". ", " — ")
         return behaviorCue(context, tone) + " " + voice(
             tone,
@@ -311,7 +317,7 @@ object SystemEngine {
     }
 
     private fun appHelpResponse(): String =
-        "SYSTEM MAP: use HOME for today's status, WORKOUT for the generated protocol, NUTRITION to add food, HABITS for repeatable quests, and PROGRESS for trends. Tell me what you are trying to log or change and I will point to the exact module."
+        "Try “I had 2 eggs for breakfast”, “I drank 500 ml of water”, “show my habits”, or “swap today and tomorrow”. I’ll preview changes before I save them."
 
     private fun identityResponse(tone: SystemTone): String =
         "I am ASCEND SYSTEM: your private on-device training, nutrition, recovery, and discipline interface. I read the progress you log in ASCEND and turn it into a useful next action. " +
@@ -330,24 +336,26 @@ object SystemEngine {
     }
 
     private fun emergencyResponse(input: String): String = when {
-        input.containsAny("suicid", "kill myself", "end my life", "self harm") ->
+        input.containsAny("suicid", "kill myself", "end my life", "self harm", "want to die", "hurt myself") ->
             "URGENT HUMAN SUPPORT NEEDED. Pause the app and contact local emergency services or a crisis line now. Move near another person, tell someone you trust exactly what is happening, and do not stay alone with immediate danger."
         else -> "URGENT MEDICAL SIGNAL. Stop training and contact local emergency services now. If possible, tell someone nearby and do not drive yourself. This needs human medical help, not coaching."
     }
 
+    const val CLARIFY = "Could you give me one more detail?"
     private fun fallbackResponse(context: SystemContext, tone: SystemTone, original: String): String {
-        val acknowledged = original.take(120).trim().trimEnd('.', '?', '!')
-        return voice(
-            tone,
-            supportive = "I understand that you are asking about “$acknowledged.” I am strongest on your ASCEND plan, workouts, food, calories, protein, hydration, recovery, progress, pain boundaries, and motivation. Give me the outcome you want and the obstacle in one sentence.",
-            direct = "REQUEST PARSED: “$acknowledged.” I need a clearer fitness target to calculate a useful command. Tell me: desired outcome, current obstacle, and what you can do today. Current next action: ${nextAction(context)}",
-            ruthless = "“$acknowledged” is not yet an actionable target. Replace the fog with facts: what do you want, what is stopping you, and what will you do today? Until then: ${nextAction(context)}",
-        )
+        val last = context.recentPlayerMessages.lastOrNull()
+        return if (last == original) "I’m missing your meaning. Try a specific food, exercise, or goal, or type “help” for examples."
+        else "$CLARIFY " + when (tone) {
+            SystemTone.SUPPORTIVE -> "Do you want to talk it through, plan a workout, or record something?"
+            SystemTone.DIRECT -> "Are we talking about training, your meals, or how you’re feeling?"
+            SystemTone.RUTHLESS -> "Name the obstacle. What’s getting in your way today?"
+        }
     }
 
     private fun nextAction(context: SystemContext): String = when {
         context.proteinLogged < context.proteinTarget * .65 -> "plan and log a protein-first meal"
         context.waterLogged < context.waterTarget * .60 -> "drink and log a normal glass of water"
+        context.todayWorkout == TrainingGuide.PAUSED -> "review your training limits with a clinician"
         context.todayWorkout != "RECOVERY PROTOCOL" -> "begin the ${context.todayWorkout} warm-up"
         else -> "complete ten minutes of recovery movement"
     }
@@ -365,13 +373,13 @@ object SystemEngine {
     private fun resolveFollowUp(input: String, history: List<String>): String {
         if (input.length > 32 || !input.containsAny("that", "it", "tomorrow", "more", "why", "what about")) return input
         val previous = history.lastOrNull()?.normalized().orEmpty()
-        return if (previous.isBlank()) input else "$input $previous"
+        return if (previous.isBlank() || "tomorrow" in input || input.split(' ').none { it in setOf("that", "it", "more", "why") }) input else "$input $previous"
     }
 
     private fun intentScore(input: String, intent: Intent): Int {
         val phrases = when (intent) {
-            Intent.EMERGENCY -> listOf("chest pain", "cannot breathe", "can't breathe", "fainting", "passed out", "suicid", "kill myself", "end my life", "self harm", "emergency")
-            Intent.PAIN -> listOf("injury", "injured", "pain", "hurts", "hurt", "sprain", "swollen", "medical", "physio")
+            Intent.EMERGENCY -> listOf("chest pain", "cannot breathe", "can't breathe", "fainting", "passed out", "suicid", "kill myself", "end my life", "self harm", "emergency", "cant breathe", "kill myself", "want to die", "hurt myself")
+            Intent.PAIN -> listOf("injur", "injury", "injured", "pain", "hurts", "hurt", "sprain", "swelling", "sharp pain", "swollen", "medical", "physio")
             Intent.FORM -> listOf("how to perform", "how do i do", "how should i do", "proper form", "my form", "technique", "movement cue", "form check")
             Intent.CALORIES -> listOf("calorie", "kcal", "food budget", "how much can i eat", "ate today", "meal")
             Intent.PROTEIN -> listOf("protein", "macro", "muscle food")
@@ -392,7 +400,7 @@ object SystemEngine {
             when {
                 input == phrase -> 4
                 " $input ".contains(" $phrase ") -> 3
-                input.contains(phrase) -> 2
+                phrase in setOf("motivat", "procrastinat", "suicid", "calorie", "hydrate", "recover", "hurt", "injur", "sprain", "pain") && input.split(' ').any { it.startsWith(phrase) } -> 2
                 intent != Intent.EMERGENCY && intent != Intent.PAIN && fuzzyPhraseMatch(input, phrase) -> 1
                 else -> 0
             }
@@ -416,17 +424,17 @@ object SystemEngine {
     }
 
     private fun fuzzyTokenMatch(actual: String, expected: String): Boolean {
-        if (actual == expected || actual.contains(expected) || expected.contains(actual) && actual.length >= 5) return true
+        if (actual == expected || actual == expected + "s") return true
         val shortest = minOf(actual.length, expected.length)
         val allowance = when {
             shortest >= 7 -> 2
             shortest >= 4 -> 1
             else -> 0
         }
-        return allowance > 0 && damerauLevenshtein(actual, expected) <= allowance
+        return allowance > 0 && kotlin.math.abs(actual.length - expected.length) <= allowance && editDistance(actual, expected) <= allowance
     }
 
-    private fun damerauLevenshtein(left: String, right: String): Int {
+    internal fun editDistance(left: String, right: String): Int {
         val distances = Array(left.length + 1) { IntArray(right.length + 1) }
         for (i in 0..left.length) distances[i][0] = i
         for (j in 0..right.length) distances[0][j] = j
@@ -452,7 +460,7 @@ object SystemEngine {
         SystemTone.RUTHLESS -> ruthless
     }
 
-    private fun String.normalized(): String = lowercase()
+    private fun String.normalized(): String = lowercase().replace('’', '\'')
         .replace(Regex("[^a-z0-9' ]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
@@ -461,6 +469,5 @@ object SystemEngine {
     private fun Set<InjuryArea>.activeDescription(): String? = filter { it != InjuryArea.NONE }
         .joinToString { it.name.lowercase().replace('_', ' ') }
         .ifBlank { null }
-    private fun Set<FocusArea>.readableList(): String = joinToString { it.name.lowercase().replace('_', ' ') }
     private fun Objective.readable(): String = name.lowercase().replace('_', ' ')
 }

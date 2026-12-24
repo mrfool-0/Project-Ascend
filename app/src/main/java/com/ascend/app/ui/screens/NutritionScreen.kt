@@ -29,7 +29,7 @@ import com.ascend.app.domain.NutritionTargetRules
 import com.ascend.app.ui.components.*
 import com.ascend.app.ui.theme.*
 import java.time.LocalDate
-import java.time.LocalTime
+import com.ascend.app.domain.suggestedMeal
 
 data class NewFoodInput(
     val name: String, val servingQuantity: Double, val servingUnit: String,
@@ -59,12 +59,7 @@ fun NutritionScreen(
     var addMeal by remember { mutableStateOf<MealType?>(null) }
     var editingTargets by remember { mutableStateOf(false) }
     var customWater by remember { mutableStateOf(false) }
-    val suggestedMeal = when (LocalTime.now().hour) {
-        in 4..10 -> MealType.BREAKFAST
-        in 11..15 -> MealType.LUNCH
-        in 16..21 -> MealType.DINNER
-        else -> MealType.SNACKS
-    }
+    val suggestedMeal = suggestedMeal()
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -72,23 +67,35 @@ fun NutritionScreen(
         item {
             ScreenHeader(
                 title = "Nutrition",
-                subtitle = LocalDate.now().toString(),
+                subtitle = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM")),
                 trailing = { FilledTonalIconButton(onClick = { editingTargets = true }) { Icon(Icons.Outlined.Edit, "Edit nutrition targets") } },
             )
         }
         item {
-            AscendCard(Modifier.fillMaxWidth().reveal(1), highlighted = true) {
-                Text("Energy today", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(state.nutrition.calories.toString(), style = MaterialTheme.typography.displayMedium)
-                    Text(" / ${state.target?.calories ?: 0} kcal", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(bottom = 7.dp))
+            AscendCard(Modifier.fillMaxWidth().reveal(1)) {
+                val target = state.target?.calories ?: 0
+                val used = state.nutrition.calories
+                val motion = LocalMotionEnabled.current
+                val fraction by androidx.compose.animation.core.animateFloatAsState(
+                    (used.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    androidx.compose.animation.core.tween(if (motion) 440 else 0), label = "daily energy")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Energy today", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text("$used kcal", style = MaterialTheme.typography.displaySmall)
+                        Text(if (used <= target) "${target-used} kcal left of $target" else "${used-target} kcal over $target",
+                            style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator({ fraction }, Modifier.size(72.dp), color = EnergyViolet, trackColor = Hairline, strokeWidth = 6.dp)
+                        Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MacroProgressBar("Protein", state.nutrition.protein, state.target?.proteinGrams ?: 0, "g", EnergyCyan)
-                    MacroProgressBar("Carbs", state.nutrition.carbs, state.target?.carbohydrateGrams ?: 0, "g", EnergyCyan)
-                    MacroProgressBar("Fat", state.nutrition.fat, state.target?.fatGrams ?: 0, "g", EnergyCyan)
+                    MacroProgressBar("Carbs", state.nutrition.carbs, state.target?.carbohydrateGrams ?: 0, "g", EnergyAmber)
+                    MacroProgressBar("Fat", state.nutrition.fat, state.target?.fatGrams ?: 0, "g", EnergyEmerald)
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -108,10 +115,10 @@ fun NutritionScreen(
             Text("Logging to ${suggestedMeal.name.lowercase()}. Choose another meal below.", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         }
         item {
-            SectionHeader("Hydration", "${state.waterMl} / ${state.target?.waterMl ?: 0} ml")
+            SectionHeader("Hydration")
             Spacer(Modifier.height(9.dp))
             AscendCard(Modifier.fillMaxWidth(), accent = EnergyCyan) {
-                MacroProgressBar("Water", state.waterMl, state.target?.waterMl ?: 0, "ML", EnergyCyan)
+                MacroProgressBar("Water", state.waterMl, state.target?.waterMl ?: 0, "ml", EnergyCyan)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SystemButton("+250 ml", { onAddWater(250) }, Modifier.weight(1f), secondary = true)

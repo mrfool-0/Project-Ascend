@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SystemMessageEntity::class,
         WorkoutDayOverrideEntity::class, SystemProposalEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AscendDatabase : RoomDatabase() {
@@ -30,9 +30,15 @@ abstract class AscendDatabase : RoomDatabase() {
 
         fun create(context: Context): AscendDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AscendDatabase::class.java, "ascend.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build()
                 .also { instance = it }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE coach_message ADD COLUMN followUp TEXT NOT NULL DEFAULT ''")
+            }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {

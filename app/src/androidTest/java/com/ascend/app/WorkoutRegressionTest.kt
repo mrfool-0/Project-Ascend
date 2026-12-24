@@ -1,6 +1,10 @@
 package com.ascend.app
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -15,6 +19,7 @@ import com.ascend.app.ui.screens.OnboardingScreen
 import com.ascend.app.domain.Avoid
 import com.ascend.app.domain.LiftPriority
 import com.ascend.app.ui.screens.HabitsScreen
+import com.ascend.app.ui.screens.SystemScreen
 import com.ascend.app.ui.theme.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -121,6 +126,63 @@ class WorkoutRegressionTest {
             assertEquals(setOf(Avoid.OVERHEAD), result.preferences?.avoid)
             assertEquals(10, result.preferences?.walkMinutes)
         }
+    }
+
+    @Test fun systemChatPreservesTheNextDraftAndRequiresTappingTheLogPreview() {
+        var sent by mutableStateOf("")
+        lateinit var clearFocus: () -> Unit
+        var working by mutableStateOf(false)
+        var confirmed = false
+        val preview = SystemProposalEntity("qa", com.ascend.app.cloud.SystemActionJson.encode(
+            com.ascend.app.domain.SystemAction(com.ascend.app.domain.SystemActionType.LOG_INTAKE, waterMl = 500)),
+            "Water · 500 ml", "fixture", 1)
+        var proposal by mutableStateOf<SystemProposalEntity?>(null)
+        ui.setContent {
+            AscendTheme {
+                CompositionLocalProvider(LocalMotionEnabled provides false) {
+                    val focus = LocalFocusManager.current
+                    clearFocus = { focus.clearFocus() }
+                    val turns = buildList {
+                        add(SystemMessageEntity("a", "SYSTEM_LOCAL", "What did you have?", 1))
+                        if (sent.isNotBlank()) add(SystemMessageEntity("b", "PLAYER", sent, 2))
+                        if (proposal != null) add(SystemMessageEntity("c", "SYSTEM_PREVIEW", "Review the amount before I save it.", 3))
+                    }
+                    Box(Modifier.imePadding()) {
+                        SystemScreen(DashboardState(), turns, working, { message, _ -> sent = message; working = true },
+                            {}, proposal, false, { id, accept -> confirmed = id == "qa" && accept })
+                    }
+                }
+            }
+        }
+        ui.onNode(hasSetTextAction()).performTextInput("I drank 500 ml water")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        ui.runOnIdle { assertEquals("I drank 500 ml water", sent) }
+        ui.onNode(hasSetTextAction()).performTextInput("Next draft")
+        ui.onNodeWithContentDescription("Send message").assertIsNotEnabled()
+        ui.runOnIdle { working = false; proposal = preview }
+        ui.onNodeWithText("Next draft").assertIsDisplayed()
+        ui.onNodeWithText("Confirm log").assertIsEnabled()
+        ui.runOnIdle { assertFalse(confirmed); clearFocus() }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("My week").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Confirm log").assertIsDisplayed()
+        capture("system-confirm-log")
+        ui.onNodeWithText("Confirm log").performClick()
+        ui.runOnIdle { assertTrue(confirmed) }
+    }
+
+    @Test fun aHabitRowHasOneToggleAndAnIndependentRemoveButton() {
+        val habit = HabitEntity("habit", "Journal", "CHECKBOX", 1.0, "done", "NORMAL", "EVERY_DAY", createdAt = 0L)
+        var checks = 0
+        ui.setContent {
+            AscendTheme {
+                HabitsScreen(DashboardState(habits = listOf(habit)), listOf(habit), { _, checked -> if (checked) checks++ }, {})
+            }
+        }
+        ui.onNodeWithText("Daily · +10 XP").assertIsDisplayed()
+        ui.onNode(isToggleable()).assertIsOff().performClick()
+        ui.onNodeWithContentDescription("Remove Journal").performClick()
+        ui.onNodeWithText("Keep habit").performClick()
+        ui.runOnIdle { assertEquals(1, checks) }
     }
 
     @Test fun habitRemovalWorksEvenOnAnOffDayAndRequiresConfirmation() {

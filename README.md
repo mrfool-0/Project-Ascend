@@ -1,8 +1,24 @@
 # Project ASCEND
 
-**1.10.0 · Android**
+**1.11.0 · Android**
 
 ASCEND is an offline-first native Android health, training, nutrition, habit, and progression tracker. Its original **ASCEND SYSTEM UI** uses a restrained dark-fantasy RPG language—player status, protocols, quests, ranks, and progression—while keeping health data legible and grounded.
+
+## Talk to SYSTEM
+
+Open **SYSTEM** and describe a meal, a workout change or how your day went. These are examples of what you can say.
+
+| You say | What happens |
+| --- | --- |
+| “I had two eggs and rice for lunch” | SYSTEM asks which rice. Reply “150 g brown rice”, then “actually 3 eggs” and “also add 500 ml water”. Check the portions and totals, then tap **Confirm log**. |
+| “How much protein in 150 g chicken breast?” | Check the estimate first. Say “log that for dinner” to get a preview. |
+| “Repeat yesterday’s breakfast” or “Log my saved meal Morning snack for dinner” | Review a copy for today. Use the name shown under Nutrition. |
+| “My macros”, “My habits” or “My week” | See current totals, scheduled habits or the week including swaps. |
+| “Log weight” or “Mark reading done” | Check the weigh-in or the matching habit before saving. |
+| “Add a treadmill session to all my existing sessions” | Give the duration when prompted. Review the affected training days. |
+| “I had a rough day” | Talk it through or ask for a small next step. Choose Ally, Command or Ruthless to change the tone. |
+
+Type **cancel** to discard a preview. New topics supersede earlier previews. Follow-up context lasts up to 15 minutes on the same day. Chat history stays on the device until cleared. See [how SYSTEM works, design references and verification](docs/SYSTEM_1_11.md).
 
 ## Build or adjust a training week
 
@@ -24,8 +40,9 @@ To make a smaller change, tap a training day and edit an exercise, or use the ar
 - Checkbox, number, duration and avoidance habit models with configurable difficulty and a 75 XP daily anti-farming cap
 - Body-weight logging, trend-focused charting, 7-day averages, consistency heatmap, training/nutrition summaries and ASCEND game scores
 - Daily, weekly, and player-created quest ledger; rank badges; level-up/quest/PR presentation; configurable WorkManager reminders; and settings. Quest and Progress are available from the player profile while the bottom bar stays focused on Home, Nutrition, Habits, and SYSTEM.
-- ASCEND SYSTEM, a tactical Firebase AI Logic performance OS with a capable on-device fallback and a custom hooded interface identity. It understands misspellings, natural fitness questions, exercise-form requests, compound requests, and follow-ups; reads the exact current sets/reps plus calibrated BMR, macros, hydration, weekly split, streaks, live totals, and recent behavior; offers Ally/Command/Ruthless voice modes; preserves local emergency safeguards; and renders concise robotic typewriter responses.
-- Confirmation-based SYSTEM commands: create/update habits, create scheduled quests, add/edit/remove workout exercises and exchange two days within the current week. Durable change cards show the exact proposal; nothing changes until confirmed. Expired/stale proposals and duplicate confirmations are rejected. Coaching adapts to logged consistency; covert or coercive manipulation is explicitly forbidden.
+- On-device SYSTEM with follow-up questions, live training and nutrition data, emotional check-ins, three coaching styles and animated replies
+- Review and confirm food, water, weight, habit, quest and training changes. The app rejects expired, stale or duplicate approvals.
+- An original mountain illustration links setup, Home and Profile. The navigation indicator, nutrition meter, habit feedback and chat adapt to Android’s reduced-motion preference.
 - A dedicated Training center with calibrated plan previews, session time budgets, complete Full Body region selection, versioned exercise prescriptions and week-only rest-day swaps. Existing workout logs and nutrition targets survive a rebuild.
 - Evening warnings name unfinished scheduled quests and habits, suppress completed/off-day objectives, and open the relevant screen. Notification timing is approximate under Android battery management.
 - Room persistence and Preferences DataStore; no analytics, ads, or mandatory network access
@@ -44,6 +61,7 @@ To make a smaller change, tap a training day and edit an exercise, or use the ar
 - Room 2.8.4 with KSP 2.3.9
 - DataStore 1.2.1
 - Coroutines and StateFlow
+- ML Kit Prompt 1.0.0 for optional conversation on devices with Gemini Nano already available
 - WorkManager 2.11.2
 - MVVM with a repository boundary and testable domain engines
 
@@ -70,7 +88,7 @@ Version 1.8's architecture changes, verification and remaining setup requirement
 
 Version 1.8.2 fixes the post-account-selection hang: bounded authentication and backup waits, distinct connection stages, persistent backup status, and non-blocking local logging. The approved Mumbai Firestore database and private rules are now configured. See [Firebase setup and verification](FIREBASE_SETUP.md) for tested behavior and remaining physical-device verification.
 
-Version 1.9.0 adds confirmed program-wide set changes, timed treadmill blocks with duration clarification, greeting handling, and habit removal with preserved history. Online AI errors are visible; a live Gemini encouragement probe passed on September 15 after an initial server failure. See [SYSTEM repair verification and limits](docs/SYSTEM_1_9_REPAIR.md). This remains a development-signed APK, not a Play Store production release.
+For earlier behavior and verification see [the 1.9.0 SYSTEM notes](docs/SYSTEM_1_9_REPAIR.md). Version 1.11.0 removes Firebase AI Logic. The APK is development-signed.
 
 ## Architecture
 
@@ -94,7 +112,7 @@ Room owns structured health/progression records. DataStore owns lightweight pref
 
 ## Database
 
-Schema 8 stores lifting priority, return after a break, excluded movements and optional walking time. It includes the user profile and nutrition target, foods/logs/saved meals, weight and body measurements, versioned exercises/templates/sessions/sets (including timed cardio duration), date-specific workout overrides, durable SYSTEM proposals, habits/completions, scheduled quests/completions, XP transactions, achievements/unlocks, and daily summaries. Non-destructive migrations preserve older installations.
+Schema 9 adds a local follow-up field to chat messages. Existing messages get an empty field during migration. The database stores lifting priority, return after a break, excluded movements and optional walking time. It includes the user profile and nutrition target, foods/logs/saved meals, weight and body measurements, versioned exercises/templates/sessions/sets (including timed cardio duration), date-specific workout overrides, durable SYSTEM proposals, habits/completions, scheduled quests/completions, XP transactions, achievements/unlocks, and daily summaries. Non-destructive migrations preserve older installations.
 
 Daily records use a local calendar date string (`YYYY-MM-DD`) in addition to an event timestamp. This preserves the day the user intended even if their timezone changes later.
 
@@ -136,6 +154,7 @@ Local unit tests cover:
 - Full Body and selected-split weekly-map scaling across 3/4/5-day routines
 - Full Body movement coverage, workout variation, training limits, equipment substitutions and time estimates across 4,800 combinations
 - typo-tolerant SYSTEM intent detection, contextual follow-ups, and exercise-form answers
+- food portions, unit conversion, ambiguous food names, corrections, custom foods and read-only lookups
 - safe natural-language parsing for habit and custom-quest creation commands
 - workout input bounds, finite numeric values and valid custom-exercise ranges
 
@@ -143,7 +162,7 @@ Instrumented Compose and Room tests cover offline onboarding, plan previews and 
 
 ## Privacy and safety
 
-ASCEND is local-first and has no advertising, tracking, analytics, camera-based food analysis, or external food lookup API. Google sign-in/cloud save is optional and remains inert until the publisher supplies a Firebase project and the player consents. When Firebase AI Logic is configured, SYSTEM sends the player's message and compact plan context for natural-language replies; local safety responses and the offline chatbot remain available without it. A chosen player photo stays in private local app storage and is not included in progress sync. SYSTEM is not a clinician. Injury answers conservatively surface medical-clearance guidance where appropriate. Nutrition values are estimates, and packaging labels remain authoritative.
+SYSTEM processes chat on the device. Supported phones can also use an already available Gemini Nano model for open-ended replies. [Google’s ML Kit terms](https://developers.google.com/ml-kit/terms) describe its API usage and performance metrics. ASCEND uses no cloud language model. Google sign-in and compact progress backup remain optional and separate from chat. Chat messages and profile photos stay out of progress sync. Nutrition values are estimates. Check product labels and consult a clinician for injury or medical questions.
 
 ## Roadmap
 
