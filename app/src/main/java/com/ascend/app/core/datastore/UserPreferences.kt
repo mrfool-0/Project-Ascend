@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.ascend.app.healthconnect.HealthMetric
+import com.ascend.app.healthconnect.StepGoal
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -20,7 +23,8 @@ data class AppPreferences(
     val mealSections: Set<String> = setOf("BREAKFAST", "LUNCH", "DINNER", "SNACKS"),
     val theme: String = "VOID",
     val calorieTolerancePercent: Int = 10,
-    val healthConnectEnabled: Boolean = false,
+    val healthRequested: Set<HealthMetric> = emptySet(),
+    val stepGoal: Int = StepGoal.DEFAULT,
     val profileImagePath: String? = null,
 )
 
@@ -34,7 +38,8 @@ class UserPreferences(private val context: Context) {
         val mealSections = stringPreferencesKey("meal_sections")
         val theme = stringPreferencesKey("theme")
         val tolerance = intPreferencesKey("calorie_tolerance")
-        val healthConnect = booleanPreferencesKey("health_connect")
+        val healthRequested = stringSetPreferencesKey("health_requested")
+        val stepGoal = intPreferencesKey("step_goal")
         val profileImage = stringPreferencesKey("profile_image_path")
     }
 
@@ -49,7 +54,8 @@ class UserPreferences(private val context: Context) {
                 ?: setOf("BREAKFAST", "LUNCH", "DINNER", "SNACKS"),
             theme = preferences[Keys.theme] ?: "VOID",
             calorieTolerancePercent = preferences[Keys.tolerance] ?: 10,
-            healthConnectEnabled = preferences[Keys.healthConnect] ?: false,
+            healthRequested = HealthMetric.entries.filterTo(mutableSetOf()) { it.name in preferences[Keys.healthRequested].orEmpty() },
+            stepGoal = preferences[Keys.stepGoal]?.takeIf { it in StepGoal.RANGE } ?: StepGoal.DEFAULT,
             profileImagePath = preferences[Keys.profileImage],
         )
     }
@@ -73,8 +79,14 @@ class UserPreferences(private val context: Context) {
         it[Keys.tolerance] = percent.coerceIn(5, 20)
     }
 
-    suspend fun setHealthConnect(enabled: Boolean) = context.ascendDataStore.edit {
-        it[Keys.healthConnect] = enabled
+    // Only the goal and previously requested categories persist. Android remains the authority for access.
+    suspend fun noteHealthRequest(metrics: Set<HealthMetric>) = context.ascendDataStore.edit {
+        it[Keys.healthRequested] = it[Keys.healthRequested].orEmpty() + metrics.map { metric -> metric.name }
+    }
+
+    suspend fun setStepGoal(goal: Int) = context.ascendDataStore.edit {
+        require(goal in StepGoal.RANGE)
+        it[Keys.stepGoal] = goal
     }
 
     suspend fun setProfileImage(path: String?) = context.ascendDataStore.edit {

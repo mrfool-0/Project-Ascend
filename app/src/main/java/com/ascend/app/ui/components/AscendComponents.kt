@@ -87,7 +87,7 @@ fun PlayerAvatar(imagePath: String?, modifier: Modifier = Modifier, size: Dp = 7
             Image(
                 painter = painterResource(R.drawable.ic_ascend_mark),
                 contentDescription = "Default player profile image",
-                modifier = Modifier.fillMaxSize(.62f),
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }

@@ -54,6 +54,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.ascend.app.healthconnect.HealthRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -127,6 +131,13 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
     val activity = androidx.activity.compose.LocalActivity.current
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val watchHealth = route in setOf("home", "profile", "health")
+    val health by viewModel.health.state.collectAsStateWithLifecycle()
+    LaunchedEffect(lifecycle, watchHealth) {
+        if (watchHealth) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.health.follow() }
+    }
+    fun openHealth() = navController.navigate("health") { launchSingleTop = true }
     val snackbarHost = remember { SnackbarHostState() }
     var overlay by remember { mutableStateOf<UiEvent?>(null) }
     val haptic = LocalHapticFeedback.current
@@ -220,6 +231,7 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
                         { navController.navigate("profile") }, ::startWorkout,
                         { navController.navigate(MainDestination.NUTRITION.route) }, { navController.navigate("progress") },
                         { navController.navigate(MainDestination.HABITS.route) }, viewModel::addWater, viewModel::toggleHabit,
+                        health = health, stepGoal = preferences.stepGoal, onHealth = ::openHealth,
                         week = week, onOpenTraining = { navController.navigate("training") },
                     )
                 }
@@ -245,11 +257,16 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
                         viewModel.completeWorkout { navController.popBackStack(MainDestination.HOME.route, false) }
                     }
                 }
+                composable("health") {
+                    HealthRoute(health, preferences, { navController.popBackStack() }, viewModel.health::refresh,
+                        viewModel::noteHealthRequest, viewModel::setStepGoal)
+                }
                 composable("profile") {
                     ProfileSettingsScreen(
                         state, templates, preferences, unlocked, { navController.popBackStack() }, viewModel::updateNotification,
                         viewModel::updateMealSections,
                         { navController.navigate("progress") }, { navController.navigate("quests") }, viewModel::updateProfileImage,
+                        health = health, onHealth = ::openHealth,
                         onOpenTraining = { navController.navigate("training") },
                         googleBusy = viewModel.googleBusy.collectAsStateWithLifecycle().value,
                         onGoogleLink = { activity?.let(viewModel::linkGoogle) },

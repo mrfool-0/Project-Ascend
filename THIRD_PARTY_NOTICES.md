@@ -4,7 +4,7 @@ ASCEND includes or depends on the following third-party software. This notice do
 
 ## AndroidX and Jetpack Compose
 
-Copyright The Android Open Source Project contributors. AndroidX libraries, including Jetpack Compose, Navigation, Lifecycle, Room, DataStore, WorkManager, Activity, Core, and Credentials, are distributed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+Copyright The Android Open Source Project contributors. AndroidX libraries, including Jetpack Compose, Navigation, Lifecycle, Room, DataStore, WorkManager, Activity, Core, Credentials and the Health Connect client, are distributed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 ## Kotlin and kotlinx.coroutines
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.ascend.app.DashboardState
+import com.ascend.app.healthconnect.*
 import com.ascend.app.core.database.HabitEntity
 import com.ascend.app.core.database.WorkoutTemplateEntity
 import com.ascend.app.domain.MotivationLibrary
@@ -63,6 +64,9 @@ fun HomeScreen(
     onToggleHabit: (HabitEntity, Boolean) -> Unit,
     week: List<com.ascend.app.TrainingDay> = emptyList(),
     onOpenTraining: () -> Unit = {},
+    health: HealthState = HealthState(),
+    onHealth: () -> Unit = {},
+    stepGoal: Int = StepGoal.DEFAULT,
 ) {
     val workoutDone = state.workoutHistory.any { it.localDate == currentDate.toString() && it.completedAt != null }
     val workoutStarted = state.workoutHistory.any { it.localDate == currentDate.toString() && it.completedAt == null }
@@ -97,6 +101,8 @@ fun HomeScreen(
         }
 
         item {
+            HealthShortcut(health, stepGoal, onHealth)
+            Spacer(Modifier.height(22.dp))
             SectionHeader("Today")
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

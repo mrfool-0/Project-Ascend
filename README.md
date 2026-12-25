@@ -1,8 +1,19 @@
 # Project ASCEND
 
-**1.11.0 · Android**
+**1.12.0 · Android**
 
 ASCEND is an offline-first native Android health, training, nutrition, habit, and progression tracker. Its original **ASCEND SYSTEM UI** uses a restrained dark-fantasy RPG language—player status, protocols, quests, ranks, and progression—while keeping health data legible and grounded.
+
+## Connect a phone or watch
+
+Open **Home → Health Connect → Choose metrics** or use **Profile → Explore → Health Connect**. Steps is the only preselected option. Choose additional metrics individually, continue to Android’s permission sheet and grant only what you want to share. Use **Manage permissions** to change access or revoke it in Health Connect.
+
+- Set a personal step target with **Edit goal**. Open **Step history** or tap a metric for its 7-day and 30-day chart and daily readings.
+- ASCEND can read steps, distance, active energy, exercise duration, floors, sleep duration, heart rate, resting heart rate and weight. Active energy excludes resting calories. Imported weight and exercise stay separate from manual progress.
+- Health Connect supplies the data. Supported Android 14+ phones can count steps directly. Other devices need a compatible app or tracker that shares data with Health Connect. Open a linked dashboard to refresh, or tap the refresh icon. A missing reading is shown as missing.
+- Health Connect is optional. Its readings stay in memory during foreground use and never enter ASCEND’s Google snapshots or SYSTEM chat. All existing offline features remain available without access.
+
+See the [design research, provider requirements, test results and phone checklist](docs/HEALTH_CONNECT.md).
 
 ## Talk to SYSTEM
 
@@ -48,7 +59,7 @@ To make a smaller change, tap a training day and edit an exercise, or use the ar
 - Room persistence and Preferences DataStore; no analytics, ads, or mandatory network access
 - A local player profile photo picker that stores the selected image privately and decodes it efficiently for display
 - Optional Credential Manager Google sign-in with Firebase Authentication/Firestore progress snapshots; strict owner-only Firestore rules, verified identities, server timestamps, and build-appropriate Firebase App Check providers protect the backend while private offline mode remains fully supported
-- Optional Health Connect boundary in settings. V1 deliberately does not request health permissions or include a Health Connect runtime dependency.
+- A read-only Health Connect dashboard with individual permissions, daily step quests and seven- and thirty-day history
 
 ## Technology
 
@@ -63,6 +74,7 @@ To make a smaller change, tap a training day and edit an exercise, or use the ar
 - Coroutines and StateFlow
 - ML Kit Prompt 1.0.0 for optional conversation on devices with Gemini Nano already available
 - WorkManager 2.11.2
+- AndroidX Health Connect client 1.1.0
 - MVVM with a repository boundary and testable domain engines
 
 The project targets Android API 37 and supports Android 8.0/API 26 and newer. Dependency versions are pinned and there are no dynamic versions.
@@ -99,6 +111,7 @@ com.ascend.app/
 │   ├── datastore/      Preferences and feature settings
 │   └── notifications/  WorkManager reminder scheduling
 ├── domain/             Nutrition, level, rank, quest, streak, PR and trend engines
+├── healthconnect/      Read-only Android gateway, foreground state, charts and permissions
 ├── ui/
 │   ├── components/     Premium UI primitives and avatars
 │   ├── screens/        Onboarding and feature screens
@@ -108,7 +121,7 @@ com.ascend.app/
 └── MainActivity        Compose navigation and system-level presentation
 ```
 
-Room owns structured health/progression records. DataStore owns lightweight preferences that are not relational. UI code observes repository flows through the ViewModel; composables never access the database directly.
+Room owns ASCEND’s manual logs and progression records. Health Connect readings are held separately in memory. DataStore owns lightweight preferences that are not relational. UI code observes repository flows through the ViewModel; composables never access the database directly.
 
 ## Database
 
@@ -149,6 +162,7 @@ Local unit tests cover:
 - player-frequency weekly quest thresholds and future-date exclusion
 - duplicate XP rejection and reversion
 - estimated 1RM and PR detection
+- Health Connect availability, missing readings, partial permissions, revocation, retry and local day boundaries
 - weight trend calculation
 - nutrition-target bounds, macro coherence, and liter-to-milliliter conversion
 - Full Body and selected-split weekly-map scaling across 3/4/5-day routines
@@ -166,4 +180,4 @@ SYSTEM processes chat on the device. Supported phones can also use an already av
 
 ## Roadmap
 
-The repository interfaces leave room for opt-in Health Connect import, a verified online food database, encrypted export, alternative themes, richer body measurements, editable programs and wearable support. Social systems, leaderboards and subscriptions remain outside this release.
+The repository interfaces leave room for a verified online food database, encrypted export, alternative themes, richer body measurements, editable programs and wearable support. Social systems, leaderboards and subscriptions remain outside this release.

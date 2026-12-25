@@ -28,8 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -840,14 +839,11 @@ fun AscendTextField(value: String, onValueChange: (String) -> Unit, label: Strin
 
 @Composable
 fun AscendEmblem(size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val p = Path().apply {
-            moveTo(this@Canvas.size.width / 2, 0f); lineTo(this@Canvas.size.width, this@Canvas.size.height)
-            lineTo(this@Canvas.size.width * .72f, this@Canvas.size.height * .82f); lineTo(this@Canvas.size.width / 2, this@Canvas.size.height * .34f)
-            lineTo(this@Canvas.size.width * .28f, this@Canvas.size.height * .82f); lineTo(0f, this@Canvas.size.height); close()
-        }
-        drawPath(p, Brush.verticalGradient(listOf(EnergyCyan, EnergyViolet)))
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(com.ascend.app.R.drawable.ic_ascend_mark),
+        contentDescription = null,
+        modifier = Modifier.size(size).graphicsLayer { scaleX = 1.6f; scaleY = 1.6f },
+    )
 }
 
 private fun defaultDays(frequency: Int): Set<Int> = when (frequency) { 2 -> setOf(2, 5); 3 -> setOf(1, 3, 5); 4 -> setOf(1, 2, 4, 5); 5 -> setOf(1, 2, 3, 5, 6); else -> setOf(1, 2, 3, 4, 5, 6) }

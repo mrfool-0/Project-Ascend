@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ascend.app.core.database.*
+import com.ascend.app.healthconnect.*
 import com.ascend.app.core.datastore.AppPreferences
 import com.ascend.app.core.notifications.ReminderScheduler
 import com.ascend.app.domain.HabitType
@@ -222,10 +223,9 @@ class AscendViewModel(application: Application, private val repository: AscendRe
     }
     fun updateMealSections(sections: Set<String>) = launchAction { repository.preferences.setMealSections(sections) }
     fun updateProfileImage(path: String?) = launchAction { repository.preferences.setProfileImage(path) }
-    fun updateHealthConnect(enabled: Boolean) = launchAction {
-        repository.preferences.setHealthConnect(enabled)
-        _events.emit(UiEvent.Message(if (enabled) "Health Connect layer prepared; SDK permissions are not requested in V1" else "Health Connect disabled"))
-    }
+    val health = HealthSession(AndroidHealthGateway(application))
+    fun noteHealthRequest(metrics: Set<HealthMetric>) = launchAction { repository.preferences.noteHealthRequest(metrics) }
+    fun setStepGoal(goal: Int) = launchAction { repository.preferences.setStepGoal(goal) }
 
     private fun launchAction(fallback: String = "Unable to complete action", action: suspend () -> Unit) = viewModelScope.launch {
         runCatching { action() }.onFailure { _events.emit(UiEvent.Message(it.message?.takeIf(String::isNotBlank) ?: fallback)) }

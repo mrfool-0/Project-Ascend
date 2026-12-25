@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ascend.app.DashboardState
+import com.ascend.app.healthconnect.*
 import com.ascend.app.BuildConfig
 import com.ascend.app.core.database.UnlockedAchievementEntity
 import com.ascend.app.core.database.WorkoutTemplateEntity
@@ -55,6 +56,8 @@ fun ProfileSettingsScreen(
     onOpenQuests: () -> Unit,
     onProfileImage: (String?) -> Unit,
     onOpenTraining: () -> Unit = {},
+    health: HealthState = HealthState(),
+    onHealth: () -> Unit = {},
     googleBusy: Boolean = false,
     onGoogleLink: () -> Unit = {},
 ) {
@@ -155,6 +158,8 @@ fun ProfileSettingsScreen(
         item {
             SectionHeader("Explore")
             Spacer(Modifier.height(12.dp))
+            HealthShortcut(health, preferences.stepGoal, onHealth)
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ProfileShortcut("Progress", "Charts & trends", Icons.Outlined.QueryStats, EnergyCyan, onOpenProgress, Modifier.weight(1f))
                 ProfileShortcut("Quest ledger", "Goals & badges", Icons.Outlined.MilitaryTech, EnergyViolet, onOpenQuests, Modifier.weight(1f))
@@ -235,7 +240,11 @@ fun ProfileSettingsScreen(
                     if (profile?.googleAccountEmail != null) EnergyEmerald else EnergyCyan,
                 )
                 SettingsDivider()
-                SettingsInfoRow(Icons.Outlined.HealthAndSafety, "Health Connect", "Not connected", TextTertiary)
+                TextButton(onClick = onHealth) {
+                    Icon(Icons.Outlined.HealthAndSafety, null)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Health Connect permissions")
+                }
                 SettingsDivider()
                 SettingsExpandableRow(
                     key = "privacy",
