@@ -29,7 +29,6 @@ internal suspend fun <T> Task<T>.awaitCloudResult(timeoutMs: Long, message: Stri
     }
 
 data class CloudBackupResult(val saved: Boolean, val message: String)
-data class GoogleLinkResult(val email: String, val backup: CloudBackupResult)
 
 /** A failed backup must not turn a successful Google login into a failed login. */
 internal suspend fun confirmBackup(write: suspend () -> Unit): CloudBackupResult = try {

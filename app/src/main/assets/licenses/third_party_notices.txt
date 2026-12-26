@@ -10,4 +10,6 @@ Google Play services, Google Identity libraries, Firebase hosted services, and r
 Manrope — Copyright 2018 The Manrope Project Authors — SIL Open Font License 1.1 — https://github.com/sharanda/manrope
 JetBrains Mono — Copyright 2020 The JetBrains Mono Project Authors — SIL Open Font License 1.1 — https://github.com/JetBrains/JetBrainsMono
 
-Complete Manrope and JetBrains Mono license texts are included beside this notice.
+Barlow Condensed — Copyright 2017 The Barlow Project Authors — SIL Open Font License 1.1 — https://github.com/jpt/barlow
+
+Complete font license texts are included beside this notice.

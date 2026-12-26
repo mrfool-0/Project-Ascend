@@ -20,11 +20,11 @@ import androidx.compose.ui.unit.sp
 import com.ascend.app.R
 
 // Obsidian-first palette: high contrast where it matters, quiet everywhere else.
-val Void = Color(0xFF090D17)
-val DeepSurface = Color(0xFF121A2A)
-val RaisedSurface = Color(0xFF1A263D)
+val Void = Color(0xFF050A14)
+val DeepSurface = Color(0xFF0C1729)
+val RaisedSurface = Color(0xFF112B47)
 val GlassSurface = DeepSurface
-val EnergyCyan = Color(0xFF83E2F5)
+val EnergyCyan = Color(0xFF63E6FF)
 val EnergyViolet = Color(0xFFB0AEFF)
 val EnergyEmerald = Color(0xFF6BE0BE)
 val EnergyAmber = Color(0xFFFFCA7A)
@@ -32,7 +32,7 @@ val EnergyCrimson = Color(0xFFFF8793)
 val TextPrimary = Color(0xFFF3F6FF)
 val TextSecondary = Color(0xFFB6C3DA)
 val TextTertiary = Color(0xFF93A3C0)
-val Hairline = Color(0xFF263550)
+val Hairline = Color(0xFF233B57)
 
 // Matching a weight does not configure the wght axis of a variable font.
 private fun variableFamily(resource: Int) = FontFamily(
@@ -40,6 +40,7 @@ private fun variableFamily(resource: Int) = FontFamily(
         Font(resource, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
     },
 )
+val DisplayFace = FontFamily(Font(R.font.barlow_display))
 val Manrope = variableFamily(R.font.manrope_variable)
 val SystemMono = variableFamily(R.font.jetbrains_mono_variable)
 
@@ -69,11 +70,11 @@ private val AscendColors = darkColorScheme(
 )
 
 private val AscendTypography = androidx.compose.material3.Typography(
-    displayLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 46.sp, lineHeight = 50.sp, letterSpacing = (-1.2).sp),
-    displayMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 35.sp, lineHeight = 40.sp, letterSpacing = (-.8).sp),
-    displaySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 35.sp, letterSpacing = (-.5).sp),
-    headlineLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 33.sp, letterSpacing = (-.35).sp),
-    headlineMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-.2).sp),
+    displayLarge = TextStyle(fontFamily = DisplayFace, fontSize = 46.sp, lineHeight = 50.sp, letterSpacing = (-1.2).sp),
+    displayMedium = TextStyle(fontFamily = DisplayFace, fontSize = 35.sp, lineHeight = 40.sp, letterSpacing = (-.8).sp),
+    displaySmall = TextStyle(fontFamily = DisplayFace, fontSize = 30.sp, lineHeight = 35.sp, letterSpacing = (-.5).sp),
+    headlineLarge = TextStyle(fontFamily = DisplayFace, fontSize = 27.sp, lineHeight = 33.sp, letterSpacing = (-.35).sp),
+    headlineMedium = TextStyle(fontFamily = DisplayFace, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-.2).sp),
     headlineSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 25.sp),
     titleLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-.1).sp),
     titleMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp),
@@ -90,7 +91,7 @@ private val AscendShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(20.dp),
+    large = androidx.compose.foundation.shape.CutCornerShape(topEnd = 15.dp, bottomStart = 9.dp),
     extraLarge = RoundedCornerShape(24.dp),
 )
 

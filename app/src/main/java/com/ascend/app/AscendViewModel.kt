@@ -12,7 +12,6 @@ import com.ascend.app.core.notifications.ReminderScheduler
 import com.ascend.app.domain.HabitType
 import com.ascend.app.domain.MealType
 import com.ascend.app.domain.SystemTone
-import com.ascend.app.domain.TrainingTime
 import com.ascend.app.ui.screens.NewFoodInput
 import com.ascend.app.ui.screens.NewHabitInput
 import com.ascend.app.ui.screens.NewExerciseInput
@@ -36,6 +35,7 @@ sealed interface UiEvent {
 class AscendViewModel(application: Application, private val repository: AscendRepository) : AndroidViewModel(application) {
     private val _currentDate = MutableStateFlow(LocalDate.now())
     val currentDate: StateFlow<LocalDate> = _currentDate.asStateFlow()
+    fun refreshDate() { _currentDate.value = LocalDate.now() }
     private val _onboardingError = MutableStateFlow<String?>(null)
     val onboardingError: StateFlow<String?> = _onboardingError.asStateFlow()
     val preferences: StateFlow<AppPreferences?> = repository.preferencesFlow().map<AppPreferences, AppPreferences?> { it }
@@ -56,7 +56,10 @@ class AscendViewModel(application: Application, private val repository: AscendRe
     private val _trainingBusy = MutableStateFlow(false)
     val trainingBusy = _trainingBusy.asStateFlow()
     fun removeHabit(habit: HabitEntity) = changeTraining("Habit removed. Past completions and earned XP kept.") { repository.removeHabit(habit.id) }
-    fun rebuildProgram(settings: ProgramSettings) = changeTraining { repository.training.rebuild(settings) }
+    fun rebuildProgram(settings: ProgramSettings) = changeTraining {
+        repository.training.rebuild(settings)
+        repository.scheduleProgress()
+    }
     fun swapDays(first: LocalDate, second: LocalDate) = changeTraining { repository.training.swap(first, second) }
     fun editPlanExercise(input: PlanExerciseEdit) = changeTraining { repository.training.editExercise(input.templateId, input.linkId, input.name, input.sets, input.min, input.max, input.remove, input.durationSeconds, input.position, input.group) }
     fun confirmProposal(id: String, accept: Boolean) = changeTraining(if (accept) "SYSTEM // Change confirmed" else "SYSTEM // Plan kept unchanged") { repository.confirmSystemProposal(id, accept) }
@@ -111,6 +114,8 @@ class AscendViewModel(application: Application, private val repository: AscendRe
         }
         viewModelScope.launch {
             preferences.filterNotNull().filter { it.onboardingComplete }.first()
+            ReminderScheduler.install(getApplication())
+            repository.retryPendingBackup()
             runCatching { repository.seedCoreData() }.onFailure { _events.emit(UiEvent.Message(it.safeMessage())) }
         }
         viewModelScope.launch {
@@ -122,20 +127,14 @@ class AscendViewModel(application: Application, private val repository: AscendRe
         }
     }
 
+    private var savingPlayer = false
     fun finishOnboarding(input: OnboardingProfile) = viewModelScope.launch {
+        if (savingPlayer) return@launch
+        savingPlayer = true
         _onboardingError.value = null
         runCatching {
             repository.finishOnboarding(input)
-            val workoutHour = when (input.trainingTime) {
-                TrainingTime.MORNING -> 7
-                TrainingTime.AFTERNOON -> 13
-                TrainingTime.EVENING -> 18
-                TrainingTime.CUSTOM -> 17
-            }
-            listOf("morning" to 8, "workout" to workoutHour, "nutrition" to 14, "evening" to 20).forEach { (category, hour) ->
-                ReminderScheduler.configure(getApplication(), category, true, hour)
-            }
-        }.onFailure { _onboardingError.value = it.safeMessage() }
+        }.onFailure { savingPlayer = false; _onboardingError.value = it.safeMessage() }
     }
 
     suspend fun prepareWorkout(): Boolean {
@@ -161,7 +160,12 @@ class AscendViewModel(application: Application, private val repository: AscendRe
     fun completeWorkout(onComplete: () -> Unit) = viewModelScope.launch {
         val launch = _activeWorkout.value ?: return@launch
         runCatching { repository.completeWorkout(launch) }
-            .onSuccess { _events.emit(UiEvent.QuestComplete(launch.template.rewardXp)); _activeWorkout.value = null; onComplete() }
+            .onSuccess {
+                _activeWorkout.value = null
+                onComplete()
+                _events.emit(UiEvent.QuestComplete(launch.template.rewardXp))
+                runCatching { com.ascend.app.core.notifications.ReminderWorker.finished(getApplication(), launch) }
+            }
             .onFailure { _events.emit(UiEvent.Message(it.safeMessage())) }
     }
 
@@ -218,9 +222,9 @@ class AscendViewModel(application: Application, private val repository: AscendRe
 
     fun updateNotification(category: String, enabled: Boolean) = launchAction {
         repository.updateNotification(category, enabled)
-        val hour = when (category) { "morning" -> 8; "workout" -> 17; "nutrition" -> 14; else -> 20 }
-        ReminderScheduler.configure(getApplication(), category, enabled, hour)
     }
+    fun setEveningHour(hour: Int) = launchAction { repository.preferences.setEveningHour(hour) }
+    fun setAvatar(choice: Int) = launchAction { repository.preferences.setAvatar(choice) }
     fun updateMealSections(sections: Set<String>) = launchAction { repository.preferences.setMealSections(sections) }
     fun updateProfileImage(path: String?) = launchAction { repository.preferences.setProfileImage(path) }
     val health = HealthSession(AndroidHealthGateway(application))

@@ -43,6 +43,14 @@ fun QuestLaunchOverlay(title: String, onAnimationComplete: () -> Unit) {
                 .clearAndSetSemantics { contentDescription = "Entering quest. $title. Preparing your session." },
             contentAlignment = Alignment.Center,
         ) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.ascend.app.R.drawable.gate), null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = .55f
+                    scaleX = 1f + timeline.value * .07f
+                    scaleY = scaleX
+                }, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd,
+            )
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(Brush.radialGradient(listOf(EnergyViolet.copy(.16f), Color.Transparent), center, size.width * .9f))
                 // Sparse, low-contrast static grid. No random noise or infinite loops.
@@ -55,7 +63,7 @@ fun QuestLaunchOverlay(title: String, onAnimationComplete: () -> Unit) {
                 }
             }
             Column(
-                Modifier.safeDrawingPadding().padding(28.dp).widthIn(max = 420.dp),
+                Modifier.safeDrawingPadding().padding(28.dp).widthIn(max = 420.dp).clip(HudShape).background(Void.copy(.80f)).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 StatusPill("Ascend / quest link", EnergyCyan)

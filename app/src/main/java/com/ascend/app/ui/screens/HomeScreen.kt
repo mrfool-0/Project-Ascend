@@ -67,6 +67,8 @@ fun HomeScreen(
     health: HealthState = HealthState(),
     onHealth: () -> Unit = {},
     stepGoal: Int = StepGoal.DEFAULT,
+    details: List<Pair<String, String>> = emptyList(),
+    onLedger: () -> Unit = {},
 ) {
     val workoutDone = state.workoutHistory.any { it.localDate == currentDate.toString() && it.completedAt != null }
     val workoutStarted = state.workoutHistory.any { it.localDate == currentDate.toString() && it.completedAt == null }
@@ -83,6 +85,7 @@ fun HomeScreen(
                 Column(Modifier.weight(1f)) {
                     Text(currentDate.format(DateTimeFormatter.ofPattern("EEEE, d MMM")), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     Text(state.profile?.displayName ?: "Player", style = MaterialTheme.typography.headlineLarge)
+                    Text("LV ${state.level.level}  /  ${state.level.rank.title}   ·   ${state.lifetimeXp} XP", color = EnergyCyan, style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(onClick = onOpenProfile, modifier = Modifier.size(60.dp)) {
                     PlayerAvatar(profileImagePath, size = 52.dp)
@@ -93,10 +96,11 @@ fun HomeScreen(
         item {
             val effectiveDays = if (week.isEmpty()) state.profile?.workoutDays.orEmpty()
                 else week.filter { it.template?.isRecovery == false }.joinToString(",") { it.date.dayOfWeek.value.toString() }
-            TodayQuestCard(todayTemplate, workoutDone, workoutStarted, effectiveDays, currentDate, week.filter { it.completed }.map { it.date.dayOfWeek }.toSet(), onStartWorkout)
+            TodayQuestCard(todayTemplate, workoutDone, workoutStarted, effectiveDays, currentDate, week.filter { it.completed }.map { it.date.dayOfWeek }.toSet(), onStartWorkout, details)
+            if (week.any { it.adjusted }) Text("Week adjusted", color = EnergyAmber, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onOpenTraining) { Text("View & edit training plan", color = EnergyCyan) }
-                if (week.any { it.adjusted }) TextButton(onClick = onOpenTraining) { Text("Week adjusted", color = EnergyAmber) }
+                TextButton(onClick = onLedger) { Text("All quests", color = TextSecondary) }
             }
         }
 
@@ -167,7 +171,7 @@ fun HomeScreen(
             SectionHeader("Habits", "$habitsDone/$habitTotal")
             Spacer(Modifier.height(12.dp))
             if (state.habits.isEmpty()) {
-                EmptyState("No habits yet", "Start with one action you can repeat even on a difficult day.", "Create a habit", onOpenHabits)
+                EmptyState("No habits yet", "Choose a suggestion based on your goals and recent logs.", "See suggested habits", onOpenHabits)
             } else {
                 AscendCard(Modifier.fillMaxWidth()) {
                     state.habits.take(4).forEachIndexed { index, habit ->
@@ -207,21 +211,24 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, started: Boolean, days: String, date: LocalDate, completed: Set<DayOfWeek>, onStart: () -> Unit) {
+private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, started: Boolean, days: String, date: LocalDate, completed: Set<DayOfWeek>, onStart: () -> Unit, details: List<Pair<String, String>>) {
     val motion = LocalMotionEnabled.current
     val accent by animateColorAsState(if (complete) EnergyEmerald else EnergyCyan, tween(if (motion) 350 else 0), label = "quest accent")
-    SummitPanel(Modifier.fillMaxWidth().reveal(1), complete) {
+    QuestFrame(Modifier.fillMaxWidth().reveal(1), avatar = if (template?.isRecovery == true) null else LocalAvatar.current, accent = accent) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusPill(if (complete) "Completed" else if (started) "In progress" else "Today's quest", accent)
-            Spacer(Modifier.weight(1f))
-            if (template != null && template.name != "TRAINING PAUSED") Text("+${template.rewardXp} XP", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+            Text(when {
+                complete -> "QUEST CLEAR"
+                started -> "IN PROGRESS"
+                template?.isRecovery == true -> "SPECIAL QUEST"
+                else -> "DAILY QUEST"
+            }, color = accent, style = MaterialTheme.typography.labelMedium)
         }
         Spacer(Modifier.height(24.dp))
         AnimatedContent(
             targetState = template?.name?.split(' ')?.joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) } ?: "Loading…",
             transitionSpec = { fadeIn(tween(if (motion) 250 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) },
             label = "quest title",
-        ) { title -> Text(title, Modifier.fillMaxWidth(.68f), style = MaterialTheme.typography.displaySmall) }
+        ) { title -> Text(title.uppercase(), Modifier.fillMaxWidth(.59f), style = MaterialTheme.typography.displayMedium) }
         Spacer(Modifier.height(8.dp))
         Text(
             if (template == null) "Preparing your week" else if (template.name == "TRAINING PAUSED") "Review your limits in Training" else if (template.isRecovery) "Recovery · ${template.estimatedMinutes} min" else "Strength · ${template.estimatedMinutes} min",
@@ -229,6 +236,23 @@ private fun TodayQuestCard(template: WorkoutTemplateEntity?, complete: Boolean, 
             color = TextSecondary,
         )
         Spacer(Modifier.height(16.dp))
+        if (template != null && template.name != "TRAINING PAUSED") {
+            Text("+${template.rewardXp} XP", style = MaterialTheme.typography.headlineMedium, color = accent)
+        }
+        Spacer(Modifier.height(24.dp))
+        if (!complete && details.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().background(Void.copy(.8f), AngularShape).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                details.take(3).forEach { (exercise, target) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(exercise, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Text(target, color = accent, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (details.size > 3) Text("+${details.size - 3} more", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         WeekSchedule(days, date, completed = completed)
         Spacer(Modifier.height(20.dp))
         SystemButton(if (complete) "Quest completed" else if (started) "Resume quest" else "Enter quest", onStart, Modifier.fillMaxWidth(), enabled = !complete && template != null && template.name != "TRAINING PAUSED")

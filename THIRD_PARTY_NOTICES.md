@@ -24,6 +24,10 @@ Google Play services, Google Identity libraries, Firebase hosted services, and r
 
 ASCEND uses the ML Kit Prompt API to check for an available on-device model and generate optional text replies. Google collects usage and performance metrics. See [ML Kit Terms and Privacy](https://developers.google.com/ml-kit/terms) and the linked GenAI terms.
 
+## Barlow Condensed
+
+Copyright 2017 The Barlow Project Authors. [Barlow Condensed ExtraBold Italic](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) is distributed under the SIL Open Font License 1.1. The complete text is bundled at `app/src/main/assets/licenses/Barlow-OFL.txt`.
+
 ## Manrope
 
 Copyright 2018 The Manrope Project Authors. Manrope is distributed under the SIL Open Font License 1.1. Project: <https://github.com/sharanda/manrope>

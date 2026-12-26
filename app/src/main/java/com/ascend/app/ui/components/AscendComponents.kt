@@ -45,7 +45,7 @@ import com.ascend.app.domain.LevelProgress
 import com.ascend.app.ui.theme.*
 import coil3.compose.AsyncImage
 import java.io.File
-val AngularShape: Shape = RoundedCornerShape(12.dp)
+val AngularShape: Shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 8.dp)
 val CompactShape: Shape = RoundedCornerShape(8.dp)
 val PillShape: Shape = RoundedCornerShape(50)
 
@@ -84,11 +84,7 @@ fun PlayerAvatar(imagePath: String?, modifier: Modifier = Modifier, size: Dp = 7
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Image(
-                painter = painterResource(R.drawable.ic_ascend_mark),
-                contentDescription = "Default player profile image",
-                modifier = Modifier.fillMaxSize(),
-            )
+            Portrait(LocalAvatar.current, Modifier.fillMaxSize(), "Default player profile image")
         }
     }
 }
@@ -113,8 +109,8 @@ fun AscendCard(
         modifier
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(shape)
-            .background(if (highlighted) RaisedSurface else DeepSurface)
-            .border(1.dp, if (highlighted && onClick != null) accent.copy(.4f) else Hairline, shape)
+            .background(Brush.linearGradient(listOf(if (highlighted) RaisedSurface else DeepSurface, Color(0xFF091322))))
+            .border(1.dp, if (highlighted) accent.copy(.4f) else Hairline, shape)
             .then(interaction)
             .padding(20.dp),
         content = content,
@@ -125,7 +121,9 @@ fun AscendCard(
 @SuppressLint("ModifierParameter")
 fun SectionHeader(title: String, meta: String? = null, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+        Box(Modifier.size(3.dp, 15.dp).background(EnergyCyan))
+        Spacer(Modifier.width(9.dp))
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         Spacer(Modifier.width(8.dp))
         if (meta != null) StatusPill(meta, EnergyCyan)
     }
@@ -142,7 +140,7 @@ fun SystemButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         modifier = modifier.heightIn(min = 52.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
         interactionSource = source,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = AngularShape,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (secondary) RaisedSurface else EnergyCyan,
@@ -174,7 +172,7 @@ fun ScreenHeader(
             Spacer(Modifier.width(8.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+            Text(title, style = MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }

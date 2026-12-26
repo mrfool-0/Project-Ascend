@@ -1,14 +1,10 @@
 package com.ascend.app
 
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -101,7 +97,9 @@ private fun AscendRoot(viewModel: AscendViewModel) {
     when {
         preferences == null -> Box(Modifier.fillMaxSize().background(Void), contentAlignment = Alignment.Center) { Text("SYSTEM INITIALIZING", style = MaterialTheme.typography.labelMedium, color = EnergyCyan) }
         preferences?.onboardingComplete != true -> OnboardingScreen(onboardingError, viewModel::finishOnboarding)
-        else -> MainNavigation(viewModel, preferences!!)
+        else -> CompositionLocalProvider(com.ascend.app.ui.components.LocalAvatar provides preferences!!.avatar) {
+            MainNavigation(viewModel, preferences!!)
+        }
     }
 }
 
@@ -132,6 +130,12 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.refreshDate()
+            activity?.let { com.ascend.app.core.notifications.ReminderScheduler.check(it) }
+        }
+    }
     val watchHealth = route in setOf("home", "profile", "health")
     val health by viewModel.health.state.collectAsStateWithLifecycle()
     LaunchedEffect(lifecycle, watchHealth) {
@@ -146,15 +150,11 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
     var questLaunching by remember { mutableStateOf(false) }
     var questPrepared by remember { mutableStateOf(false) }
     var questAnimationComplete by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(Unit) {
-        activity?.intent?.getStringExtra("ascend_destination")?.takeIf { it in setOf("training", "quests", "nutrition") }?.let {
+        activity?.intent?.getStringExtra("ascend_destination")?.takeIf { it in setOf("training", "quests", "nutrition", "progress") }?.let {
             navController.navigate(it) { launchSingleTop = true }
             activity.intent.removeExtra("ascend_destination")
-        }
-        if (Build.VERSION.SDK_INT >= 33 && listOf(preferences.morningNotifications, preferences.workoutNotifications, preferences.nutritionNotifications, preferences.eveningNotifications).any { it }) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         viewModel.events.collect { event ->
             when (event) {
@@ -232,10 +232,22 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
                         { navController.navigate(MainDestination.NUTRITION.route) }, { navController.navigate("progress") },
                         { navController.navigate(MainDestination.HABITS.route) }, viewModel::addWater, viewModel::toggleHabit,
                         health = health, stepGoal = preferences.stepGoal, onHealth = ::openHealth,
+                        onLedger = { navController.navigate("quests") },
+                        details = remember(todayTemplate, exerciseCatalog, planLinks) {
+                            val names = exerciseCatalog.associate { it.id to it.name }
+                            planLinks.filter { it.templateId == todayTemplate?.id }.sortedBy { it.orderIndex }.mapNotNull { move ->
+                                val name = names[move.exerciseId] ?: return@mapNotNull null
+                                name to when {
+                                    move.durationSeconds > 0 -> "${move.durationSeconds / 60} min"
+                                    move.minReps == move.maxReps -> "${move.targetSets} × ${move.minReps}"
+                                    else -> "${move.targetSets} × ${move.minReps}–${move.maxReps}"
+                                }
+                            }
+                        },
                         week = week, onOpenTraining = { navController.navigate("training") },
                     )
                 }
-                composable("quests") { QuestsScreen(state, templates, quests, achievements, unlocked, currentDate, { navController.popBackStack() }, ::startWorkout, viewModel::toggleCustomQuest) }
+                composable("quests") { QuestsScreen(state, templates, quests, achievements, unlocked, currentDate, { navController.popBackStack() }, ::startWorkout, viewModel::toggleCustomQuest, todayTemplate) }
                 composable(MainDestination.NUTRITION.route) {
                     NutritionScreen(
                         state, logs, foods, savedMeals, preferences.mealSections, viewModel::createAndLogFood, viewModel::logFood,
@@ -261,6 +273,7 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
                     HealthRoute(health, preferences, { navController.popBackStack() }, viewModel.health::refresh,
                         viewModel::noteHealthRequest, viewModel::setStepGoal)
                 }
+                composable("focus") { com.ascend.app.focus.FocusScreen { navController.popBackStack() } }
                 composable("profile") {
                     ProfileSettingsScreen(
                         state, templates, preferences, unlocked, { navController.popBackStack() }, viewModel::updateNotification,
@@ -268,6 +281,8 @@ private fun MainNavigation(viewModel: AscendViewModel, preferences: com.ascend.a
                         { navController.navigate("progress") }, { navController.navigate("quests") }, viewModel::updateProfileImage,
                         health = health, onHealth = ::openHealth,
                         onOpenTraining = { navController.navigate("training") },
+                        onFocus = { navController.navigate("focus") },
+                        onAvatar = viewModel::setAvatar, onEveningHour = viewModel::setEveningHour,
                         googleBusy = viewModel.googleBusy.collectAsStateWithLifecycle().value,
                         onGoogleLink = { activity?.let(viewModel::linkGoogle) },
                     )
@@ -291,16 +306,16 @@ private fun AscendBottomBar(currentRoute: String?, onSelect: (MainDestination) -
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(AngularShape)
                 .background(GlassSurface)
-                .border(1.dp, Hairline, RoundedCornerShape(24.dp))
+                .border(1.dp, Hairline, AngularShape)
                 .padding(4.dp).selectableGroup()
                 .drawBehind {
                     val gap = 4.dp.toPx()
                     val width = (size.width + gap) / pages.size - gap
                     val logical = if (layoutDirection == LayoutDirection.Rtl) pages.lastIndex - position else position
                     drawRoundRect(RaisedSurface, Offset((width + gap) * logical, 0f),
-                        Size(width, size.height), CornerRadius(20.dp.toPx()))
+                        Size(width, size.height), CornerRadius(7.dp.toPx()))
                 },
                 // Expose tab selection to TalkBack, keyboard and switch-access users.
                 // The visual highlight and semantic selected state share the same source.
@@ -314,7 +329,7 @@ private fun AscendBottomBar(currentRoute: String?, onSelect: (MainDestination) -
                     Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(AngularShape)
                         .selectable(selected = selected, role = Role.Tab) { onSelect(destination) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,

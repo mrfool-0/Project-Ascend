@@ -47,6 +47,8 @@ fun HabitsScreen(
     val scheduledIds = state.habits.mapTo(mutableSetOf()) { it.id }
     val completed = state.habitCompletions.size
     val planned = state.habits.size
+    val ideas = com.ascend.app.domain.HabitSuggestions.forPlayer(state, allHabits.map { it.name }, java.time.LocalDate.now())
+    var suggestion by remember { mutableIntStateOf(0) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -73,6 +75,27 @@ fun HabitsScreen(
                 else Text("No habits scheduled today", color = TextSecondary)
                 Spacer(Modifier.height(9.dp))
                 Text("Earn up to ${AscendConfig.MAX_HABIT_XP_PER_DAY} XP a day from habits.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        }
+        if (ideas.isNotEmpty()) item {
+            val idea = ideas[suggestion.mod(ideas.size)]
+            AscendCard(Modifier.fillMaxWidth()) {
+                Text("SUGGESTED FOR YOU", color = EnergyCyan, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(idea.action, style = MaterialTheme.typography.titleLarge)
+                Text(idea.reason, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                val schedule = when (idea.frequency) {
+                    HabitFrequency.THREE_TIMES_WEEKLY -> "Mon · Wed · Fri"
+                    HabitFrequency.WEEKDAYS -> "Weekdays"
+                    else -> "Daily"
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SystemButton("Add · $schedule", {
+                        onCreate(NewHabitInput(idea.action, HabitType.CHECKBOX, 1.0, "done", HabitDifficulty.NORMAL, idea.frequency))
+                    }, Modifier.weight(1f), secondary = true)
+                    if (ideas.size > 1) TextButton(onClick = { suggestion++ }) { Text("Another") }
+                }
             }
         }
         item { SectionHeader("Your habits") }

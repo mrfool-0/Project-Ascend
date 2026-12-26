@@ -9,6 +9,10 @@ import com.google.firebase.FirebaseApp
 class AscendApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // USER_PRESENT is a protected broadcast. SystemUI can run under a separate UID,
+        // so NOT_EXPORTED silently loses unlocks. Keep this filter limited to this one action.
+        androidx.core.content.ContextCompat.registerReceiver(this, com.ascend.app.core.notifications.WakeReceiver(),
+            android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         if (FirebaseApp.initializeApp(this) != null) {
             AppCheckConfigurator.install()
         }

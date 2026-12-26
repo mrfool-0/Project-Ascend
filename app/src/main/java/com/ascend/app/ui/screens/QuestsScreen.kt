@@ -40,6 +40,7 @@ fun QuestsScreen(
     onBack: () -> Unit,
     onStartWorkout: () -> Unit,
     onToggleCustomQuest: (QuestEntity, Boolean) -> Unit,
+    today: WorkoutTemplateEntity?,
 ) {
     val target = state.target
     val dailyStatus = com.ascend.app.domain.QuestStatus.daily(state, currentDate)
@@ -74,7 +75,17 @@ fun QuestsScreen(
                 leading = { FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             )
         }
-        item { SectionHeader("Daily quests", "$dailyCompleted/${dailyQuests.size}") }
+        item {
+            com.ascend.app.ui.components.QuestFrame(Modifier.fillMaxWidth()) {
+                Text("DAILY QUESTS", color = EnergyCyan, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(28.dp))
+                Text("$dailyCompleted / ${dailyQuests.size}", style = MaterialTheme.typography.displayLarge)
+                Text(if (dailyCompleted == dailyQuests.size && dailyCompleted > 0) "Gate cleared" else "Quests complete")
+                Spacer(Modifier.height(18.dp))
+                LinearProgressIndicator(progress = { dailyCompleted.toFloat() / dailyQuests.size.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth(), color = EnergyCyan, trackColor = Hairline)
+            }
+        }
         dailyQuests.forEach { quest ->
             item(key = quest.id) {
                 val isCustom = quest.id.startsWith("custom_")
@@ -84,7 +95,11 @@ fun QuestsScreen(
                     quest.id == "daily_workout" && !complete -> onStartWorkout
                     else -> null
                 }
-                QuestPanel(quest, complete, action)
+                val shown = if (quest.id == "daily_workout" && today != null) quest.copy(
+                    title = if (today.isRecovery) "SPECIAL QUEST" else "PRIMARY QUEST",
+                    description = "${today.name} · ${today.estimatedMinutes} min", rewardXp = today.rewardXp,
+                ) else quest
+                QuestPanel(shown, complete, action)
             }
         }
         item { SectionHeader("Weekly quests", "Resets Monday") }

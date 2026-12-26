@@ -10,7 +10,6 @@ import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.ascend.app.OnboardingProfile
 import com.ascend.app.R
 import com.ascend.app.core.database.DailySummaryEntity
 import com.ascend.app.core.database.NutritionTargetEntity
@@ -66,24 +65,6 @@ class GoogleProgressService(private val context: Context) {
         get() = webClientId != null &&
             FirebaseApp.initializeApp(context) != null
 
-    suspend fun signInAndCreateBackup(activity: Activity, input: OnboardingProfile): Result<GoogleLinkResult> {
-        return try {
-            val user = authenticate(activity)
-            val email = user.email ?: error("Google account did not supply an email address.")
-            reportStage(GoogleSignInStage.BACKUP)
-            val backup = confirmBackup {
-                writeSnapshot(user.uid, email, "onboarding", input.toCloudMap(), awaitConfirmation = true)
-            }
-            Result.success(GoogleLinkResult(email, backup))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        } finally {
-            reportStage(null)
-        }
-    }
-
     suspend fun authenticate(activity: Activity): com.google.firebase.auth.FirebaseUser = try {
         authenticateInternal(activity)
     } finally { reportStage(null) }
@@ -123,12 +104,18 @@ class GoogleProgressService(private val context: Context) {
         return user
     }
 
+    fun queueProgress(email: String) {
+        writeGeneration.incrementAndGet()
+        recordBackup(email, false, "Saved locally. Backup will sync automatically when online.")
+        ProgressWorker.schedule(context)
+    }
+
     suspend fun syncProgress(
         profile: UserProfileEntity,
         target: NutritionTargetEntity,
         lifetimeXp: Int,
         summaries: List<DailySummaryEntity>,
-        awaitConfirmation: Boolean = true,
+        interactive: Boolean = true,
     ) {
         if (profile.googleAccountEmail.isNullOrBlank()) return
         check(isConfigured) { "Cloud backup is not configured for this build (CLOUD_CONFIG_MISSING)." }
@@ -154,15 +141,15 @@ class GoogleProgressService(private val context: Context) {
             },
             "syncedAt" to FieldValue.serverTimestamp(),
         )
-        if (awaitConfirmation) reportStage(GoogleSignInStage.BACKUP)
+        if (interactive) reportStage(GoogleSignInStage.BACKUP)
         try {
-            writeSnapshot(user.uid, requireNotNull(user.email), "current", snapshot, awaitConfirmation)
+            writeSnapshot(user.uid, requireNotNull(user.email), "current", snapshot)
         } finally {
-            if (awaitConfirmation) reportStage(null)
+            if (interactive) reportStage(null)
         }
     }
 
-    private suspend fun writeSnapshot(uid: String, email: String, document: String, snapshot: Map<String, Any>, awaitConfirmation: Boolean) {
+    private suspend fun writeSnapshot(uid: String, email: String, document: String, snapshot: Map<String, Any>) {
         val generation = writeGeneration.incrementAndGet()
         val pending = "Google connected. Cloud backup not yet confirmed. Progress is saved on this device; queued uploads can sync when Firebase becomes available."
         recordBackup(email, false, pending)
@@ -174,8 +161,6 @@ class GoogleProgressService(private val context: Context) {
             recordBackup(email, completed.isSuccessful, if (completed.isSuccessful) "Progress snapshot saved to Firebase." else backupFailure(completed.exception))
             Log.i("AscendAuth", "backup=${if (completed.isSuccessful) "CONFIRMED" else "FAILED"} document=$document")
         }
-        // Local actions enqueue a write and return immediately, even when Firebase is offline.
-        if (!awaitConfirmation) return
         try {
             task.awaitCloudResult(12_000, "$pending (CLOUD_SAVE_TIMEOUT)")
         } catch (cancelled: CancellationException) {
@@ -188,31 +173,16 @@ class GoogleProgressService(private val context: Context) {
         }
     }
 
+    fun reportUploadIssue(reconnect: Boolean) {
+        backupStatus.value.email?.let {
+            recordBackup(it, false, if (reconnect) "Reconnect Google to resume updates. Progress is safe on this device."
+                else "Upload delayed. Your progress is safe here. Retry from Profile.")
+        }
+    }
+
     private fun backupFailure(failure: Exception?): String {
         val code = (failure as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name ?: "FAILED"
         return "Google connected, but Firebase could not save the snapshot (CLOUD_$code). Your progress is still on this device. Retry from Profile → Account & privacy."
     }
-
-    private fun OnboardingProfile.toCloudMap(): Map<String, Any> = mapOf(
-        "displayName" to name,
-        "birthDate" to birthDate.toString(),
-        "heightCm" to heightCm,
-        "weightKg" to weightKg,
-        "targetWeightKg" to targetWeightKg,
-        "objective" to objective.name,
-        "activity" to activity.name,
-        "experience" to experience.name,
-        "equipment" to equipment.name,
-        "diet" to diet.name,
-        "focusAreas" to focusAreas.map { it.name },
-        "injuries" to injuries.map { it.name },
-        "injuryNotes" to injuryNotes,
-        "workoutFrequency" to workoutFrequency,
-        "trainingSplit" to trainingSplit.name,
-        "workoutDays" to workoutDays.map { it.name },
-        "futureVision" to futureVision,
-        "coreReason" to coreReason,
-        "minimumPromise" to minimumPromise,
-    )
 
 }

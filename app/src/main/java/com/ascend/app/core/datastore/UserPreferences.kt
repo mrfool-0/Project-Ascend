@@ -20,6 +20,10 @@ data class AppPreferences(
     val workoutNotifications: Boolean = true,
     val nutritionNotifications: Boolean = true,
     val eveningNotifications: Boolean = true,
+    val waterNotifications: Boolean = false,
+    val walkNotifications: Boolean = false,
+    val eveningHour: Int = 21,
+    val avatar: Int = 0,
     val mealSections: Set<String> = setOf("BREAKFAST", "LUNCH", "DINNER", "SNACKS"),
     val theme: String = "VOID",
     val calorieTolerancePercent: Int = 10,
@@ -35,6 +39,10 @@ class UserPreferences(private val context: Context) {
         val workout = booleanPreferencesKey("notification_workout")
         val nutrition = booleanPreferencesKey("notification_nutrition")
         val evening = booleanPreferencesKey("notification_evening")
+        val water = booleanPreferencesKey("notification_water")
+        val walk = booleanPreferencesKey("notification_walk")
+        val eveningHour = intPreferencesKey("evening_hour")
+        val avatar = intPreferencesKey("avatar")
         val mealSections = stringPreferencesKey("meal_sections")
         val theme = stringPreferencesKey("theme")
         val tolerance = intPreferencesKey("calorie_tolerance")
@@ -50,6 +58,10 @@ class UserPreferences(private val context: Context) {
             workoutNotifications = preferences[Keys.workout] ?: true,
             nutritionNotifications = preferences[Keys.nutrition] ?: true,
             eveningNotifications = preferences[Keys.evening] ?: true,
+            waterNotifications = preferences[Keys.water] ?: false,
+            walkNotifications = preferences[Keys.walk] ?: false,
+            eveningHour = preferences[Keys.eveningHour] ?: 21,
+            avatar = preferences[Keys.avatar] ?: 0,
             mealSections = preferences[Keys.mealSections]?.split(',')?.filter(String::isNotBlank)?.toSet()
                 ?: setOf("BREAKFAST", "LUNCH", "DINNER", "SNACKS"),
             theme = preferences[Keys.theme] ?: "VOID",
@@ -68,8 +80,14 @@ class UserPreferences(private val context: Context) {
             "workout" -> it[Keys.workout] = enabled
             "nutrition" -> it[Keys.nutrition] = enabled
             "evening" -> it[Keys.evening] = enabled
+            "water" -> it[Keys.water] = enabled
+            "walk" -> it[Keys.walk] = enabled
         }
     }
+
+    suspend fun setEveningHour(hour: Int) = context.ascendDataStore.edit { it[Keys.eveningHour] = hour.coerceIn(18, 23) }
+
+    suspend fun setAvatar(choice: Int) = context.ascendDataStore.edit { it[Keys.avatar] = choice.coerceIn(0, 2) }
 
     suspend fun setMealSections(sections: Set<String>) = context.ascendDataStore.edit {
         it[Keys.mealSections] = sections.joinToString(",")

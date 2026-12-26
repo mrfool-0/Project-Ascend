@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -123,9 +124,12 @@ fun WorkoutScreen(
                 AscendCard(Modifier.fillMaxWidth()) {
                     listOf("Complete daily walking target", "10 minutes mobility", "Hit protein goal", "Hit hydration goal", "Respect sleep target").forEachIndexed { index, label ->
                         val key = index.toString()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(key in recoveryChecks, { checked -> recoveryChecks = if (checked) recoveryChecks + key else recoveryChecks - key })
-                            Text(label)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(key in recoveryChecks, role = androidx.compose.ui.semantics.Role.Checkbox) { checked ->
+                            recoveryChecks = if (checked) recoveryChecks + key else recoveryChecks - key
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(key in recoveryChecks, null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, color = if (key in recoveryChecks) EnergyEmerald else TextPrimary)
                         }
                     }
                 }

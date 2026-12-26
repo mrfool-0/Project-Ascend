@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -60,6 +61,9 @@ fun ProfileSettingsScreen(
     onHealth: () -> Unit = {},
     googleBusy: Boolean = false,
     onGoogleLink: () -> Unit = {},
+    onFocus: () -> Unit = {},
+    onAvatar: (Int) -> Unit = {},
+    onEveningHour: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val cloud = (context.applicationContext as com.ascend.app.AscendApplication).cloudProgress
@@ -67,6 +71,12 @@ fun ProfileSettingsScreen(
     val backupStatus by cloud.backupStatus.collectAsState()
     val scope = rememberCoroutineScope()
     var imageError by remember { mutableStateOf<String?>(null) }
+    var avatarPicker by remember { mutableStateOf(false) }
+    if (avatarPicker) AlertDialog(
+        onDismissRequest = { avatarPicker = false },
+        text = { AvatarSelector(preferences.avatar, onAvatar) },
+        confirmButton = { TextButton(onClick = { avatarPicker = false }) { Text("Done") } },
+    )
     var expanded by remember { mutableStateOf<String?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -91,7 +101,7 @@ fun ProfileSettingsScreen(
         item {
             ScreenHeader(
                 title = "Profile",
-                subtitle = "Player details and settings",
+                subtitle = "Best streak · ${state.streak.longest} days",
                 leading = {
                     FilledTonalIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
@@ -101,10 +111,11 @@ fun ProfileSettingsScreen(
         }
 
         item {
-            SummitPanel(Modifier.fillMaxWidth().reveal(1), muted = true) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        PlayerAvatar(preferences.profileImagePath, size = 80.dp)
+            QuestFrame(Modifier.fillMaxWidth().reveal(1), avatar = preferences.avatar) {
+                Column(Modifier.fillMaxWidth(.61f)) {
+                    Box(Modifier.width(82.dp)) {
+                        if (preferences.profileImagePath == null) AscendEmblem(52.dp)
+                        else PlayerAvatar(preferences.profileImagePath, size = 64.dp)
                         IconButton(
                             onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             modifier = Modifier.align(Alignment.BottomEnd).size(48.dp),
@@ -114,10 +125,10 @@ fun ProfileSettingsScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(profile?.displayName ?: "Player", style = MaterialTheme.typography.headlineLarge)
-                        Text("Level ${state.level.level} · ${state.level.rank.title}", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    Column {
+                        Text(profile?.displayName ?: "Player", style = MaterialTheme.typography.displayMedium)
+                        Text("LV ${state.level.level}  /  ${state.level.rank.title}", style = MaterialTheme.typography.labelLarge, color = EnergyCyan)
                         Spacer(Modifier.height(8.dp))
                         StatusPill(
                             if (profile?.googleAccountEmail != null) "Cloud linked" else "Local profile",
@@ -138,51 +149,33 @@ fun ProfileSettingsScreen(
                         modifier = Modifier.align(Alignment.End),
                     ) { Text("Remove photo", color = TextSecondary) }
                 }
-                Spacer(Modifier.height(16.dp))
+                TextButton(onClick = { avatarPicker = true }) { Text("Change avatar") }
                 XpProgressBar(state.level)
             }
         }
 
         item {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricTile("Lifetime XP", "%,d".format(state.lifetimeXp), Modifier.weight(1f).fillMaxHeight(), EnergyCyan)
-                MetricTile("Streak", "${state.streak.current} days", Modifier.weight(1f).fillMaxHeight(), EnergyAmber, "Best ${state.streak.longest}")
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricTile("Workouts", workoutCount.toString(), Modifier.weight(1f).fillMaxHeight(), EnergyEmerald)
-                MetricTile("Achievements", unlocked.size.toString(), Modifier.weight(1f).fillMaxHeight(), EnergyViolet)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Total XP" to "%,d".format(state.lifetimeXp), "Streak" to "${state.streak.current}d",
+                    "Workouts" to workoutCount.toString(), "Badges" to unlocked.size.toString()).forEach { (label, amount) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(amount, style = MaterialTheme.typography.headlineMedium)
+                        Text(label, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
 
         item {
             SectionHeader("Explore")
             Spacer(Modifier.height(12.dp))
+            SystemButton("Focus timer & app blocking", onFocus, Modifier.fillMaxWidth(), secondary = true)
+            Spacer(Modifier.height(10.dp))
             HealthShortcut(health, preferences.stepGoal, onHealth)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ProfileShortcut("Progress", "Charts & trends", Icons.Outlined.QueryStats, EnergyCyan, onOpenProgress, Modifier.weight(1f))
                 ProfileShortcut("Quest ledger", "Goals & badges", Icons.Outlined.MilitaryTech, EnergyViolet, onOpenQuests, Modifier.weight(1f))
-            }
-        }
-
-        item {
-            SectionHeader("Your plan")
-            Spacer(Modifier.height(12.dp))
-            SystemButton("Customize training plan", onOpenTraining, Modifier.fillMaxWidth(), secondary = true)
-            Spacer(Modifier.height(12.dp))
-            AscendCard(Modifier.fillMaxWidth()) {
-                PlanLine(Icons.Outlined.Flag, "Goal", profile?.objective?.humanize() ?: "Not set")
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
-                PlanLine(Icons.Outlined.FitnessCenter, "Training", "${profile?.workoutFrequency ?: 0} days · ${formatWorkoutDays(profile?.workoutDays)}")
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
-                PlanLine(Icons.Outlined.AccountTree, "Split", profile?.trainingSplit?.humanize() ?: "Auto")
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
-                PlanLine(Icons.Outlined.Timer, "Time limit", "${profile?.sessionMinutes ?: 45} min")
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline)
-                PlanLine(Icons.Outlined.CenterFocusStrong, "Focus", profile?.focusAreas?.humanizeList() ?: "Balanced")
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
-                PlanLine(Icons.Outlined.HealthAndSafety, "Considerations", profile?.injuries?.humanizeList()?.ifBlank { "None reported" } ?: "None reported")
             }
         }
 
@@ -198,7 +191,7 @@ fun ProfileSettingsScreen(
                     title = "Notifications",
                     subtitle = "Choose which reminders can reach you",
                 ) {
-                    NotificationSettings(preferences, onNotification)
+                    NotificationSettings(preferences, onNotification, onEveningHour)
                 }
                 SettingsDivider()
                 SettingsExpandableRow(
@@ -215,6 +208,26 @@ fun ProfileSettingsScreen(
                 SettingsInfoRow(Icons.Outlined.Straighten, "Units", profile?.unitSystem?.lowercase()?.replaceFirstChar(Char::uppercase) ?: "Metric")
                 SettingsDivider()
                 SettingsInfoRow(Icons.Outlined.Animation, "Motion", if (LocalMotionEnabled.current) "Follows Android settings" else "Reduced motion")
+            }
+        }
+
+        item {
+            SectionHeader("Training plan")
+            Spacer(Modifier.height(12.dp))
+            SystemButton("Customize training plan", onOpenTraining, Modifier.fillMaxWidth(), secondary = true)
+            Spacer(Modifier.height(12.dp))
+            AscendCard(Modifier.fillMaxWidth()) {
+                PlanLine(Icons.Outlined.Flag, "Goal", profile?.objective?.humanize() ?: "Not set")
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
+                PlanLine(Icons.Outlined.FitnessCenter, "Training", "${profile?.workoutFrequency ?: 0} days · ${formatWorkoutDays(profile?.workoutDays)}")
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
+                PlanLine(Icons.Outlined.AccountTree, "Split", profile?.trainingSplit?.humanize() ?: "Auto")
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
+                PlanLine(Icons.Outlined.Timer, "Time limit", "${profile?.sessionMinutes ?: 45} min")
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline)
+                PlanLine(Icons.Outlined.CenterFocusStrong, "Focus", profile?.focusAreas?.humanizeList() ?: "Balanced")
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Hairline.copy(.65f))
+                PlanLine(Icons.Outlined.HealthAndSafety, "Considerations", profile?.injuries?.humanizeList()?.ifBlank { "None reported" } ?: "None reported")
             }
         }
 
@@ -285,7 +298,7 @@ fun ProfileSettingsScreen(
                     subtitle = "Libraries, fonts and licenses",
                 ) {
                     Text(
-                        "AndroidX, Jetpack Compose, Kotlin, Coil, and the Firebase Android SDK use Apache License 2.0 components. Manrope and JetBrains Mono use the SIL Open Font License 1.1. On-device generation uses Google ML Kit under Google’s terms. Complete attribution is in THIRD_PARTY_NOTICES.md.",
+                        "AndroidX, Jetpack Compose, Kotlin, Coil, and the Firebase Android SDK use Apache License 2.0 components. Barlow Condensed, Manrope and JetBrains Mono use the SIL Open Font License 1.1. On-device generation uses Google ML Kit under Google’s terms. Complete attribution is in THIRD_PARTY_NOTICES.md.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                     )
@@ -386,21 +399,34 @@ private fun SettingsExpandableRow(
 }
 
 @Composable
-private fun NotificationSettings(preferences: AppPreferences, onChange: (String, Boolean) -> Unit) {
+private fun NotificationSettings(preferences: AppPreferences, onChange: (String, Boolean) -> Unit, setHour: (Int) -> Unit) {
     Column {
-        NotificationToggle("Morning plan", "morning", preferences.morningNotifications, onChange)
-        NotificationToggle("Workout", "workout", preferences.workoutNotifications, onChange)
-        NotificationToggle("Nutrition", "nutrition", preferences.nutritionNotifications, onChange)
-        NotificationToggle("20:00 · unfinished quest warning", "evening", preferences.eveningNotifications, onChange)
-        Text("One status-aware warning, only if something remains. Android may delay delivery for battery management.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        NotificationAccess()
+        NotificationToggle("Morning quest · 05–12", "morning", preferences.morningNotifications, onChange)
+        NotificationToggle("Training & completion", "workout", preferences.workoutNotifications, onChange)
+        NotificationToggle("Nutrition check · 14:00", "nutrition", preferences.nutritionNotifications, onChange)
+        NotificationToggle("Water · every 3h from 10", "water", preferences.waterNotifications, onChange)
+        NotificationToggle("Short walk · 11 & 17", "walk", preferences.walkNotifications, onChange)
+        NotificationToggle("Bedtime summary", "evening", preferences.eveningNotifications, onChange)
+        if (preferences.eveningNotifications) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val hour = preferences.eveningHour
+                IconButton(onClick = { setHour(hour - 1) }, enabled = hour > 18) { Icon(Icons.Outlined.Remove, "Earlier") }
+                Text("$hour:00", style = MaterialTheme.typography.labelLarge)
+                IconButton(onClick = { setHour(hour + 1) }, enabled = hour < 23) { Icon(Icons.Outlined.Add, "Later") }
+            }
+        }
+        Text("Morning alerts use the first unlock ASCEND detects. Android may delay alerts while saving power.",
+            style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     }
 }
 
 @Composable
 private fun NotificationToggle(label: String, key: String, checked: Boolean, onChange: (String, Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch) { onChange(key, it) },
+        verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked, { onChange(key, it) })
+        Switch(checked, null)
     }
 }
 

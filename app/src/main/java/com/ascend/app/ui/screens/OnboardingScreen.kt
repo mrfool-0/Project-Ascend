@@ -59,6 +59,9 @@ private const val LAST_STEP = 16
 @Composable
 fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfile) -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(0) }
+    var signedIn by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var showAccess by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var ageText by rememberSaveable { mutableStateOf("28") }
     var heightText by rememberSaveable { mutableStateOf("175") }
@@ -145,6 +148,8 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
         )
     }.getOrNull()
 
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+
     fun next() {
         error = null
         when (step) {
@@ -183,15 +188,24 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
             waterText = values[4]
             lastEstimate = updated
         }
+        focusManager.clearFocus()
         step = (step + 1).coerceAtMost(LAST_STEP)
     }
 
     fun back() {
+        focusManager.clearFocus()
         error = null
+        if (step == 1) { step = 0; showAccess = true; return }
         step--
     }
     androidx.activity.compose.BackHandler(enabled = step in 1 until LAST_STEP) { back() }
 
+    val app = LocalContext.current.applicationContext as AscendApplication
+    val playerPrefs by app.preferences.values.collectAsState(initial = com.ascend.app.core.datastore.AppPreferences())
+    if (showAccess) {
+        FirstAccess({ showAccess = false }, { showAccess = false; next() })
+        return
+    }
     val titles = listOf(
         "Your first week", "Your starting point", "What’s your main goal?", "Where do you want to focus?",
         "What limits your training?", "How active is your day?", "How do you train?", "What can you use?",
@@ -207,22 +221,24 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                     AscendEmblem(38.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("ASCEND", style = MaterialTheme.typography.titleLarge)
+                        Text("ASCEND", style = MaterialTheme.typography.headlineLarge)
                         Text("Player setup", style = MaterialTheme.typography.labelSmall, color = EnergyCyan)
                     }
                     if (step > 0) Text("${step.toString().padStart(2, '0')} / $LAST_STEP", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 }
+                if (step > 0) {
                 Spacer(Modifier.height(16.dp))
                 LinearProgressIndicator(
                     progress = { if (step == 0) .03f else step / LAST_STEP.toFloat() },
                     modifier = Modifier.fillMaxWidth().height(5.dp),
-                    color = EnergyViolet,
+                    color = EnergyCyan,
                     trackColor = Hairline,
                     strokeCap = StrokeCap.Round,
                     drawStopIndicator = {},
                 )
                 Spacer(Modifier.height(16.dp))
                 Text(titles[step], style = MaterialTheme.typography.headlineLarge)
+                }
             }
 
             LazyColumn(
@@ -242,7 +258,7 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                         label = "player_creation",
                     ) { page ->
                     when (page) {
-                        0 -> InitializationIntro()
+                        0 -> Arrival(playerPrefs.avatar, signedIn, { signedIn = it }, busy, { busy = it })
                         1 -> ProfilePage(name, { name = it }, ageText, { ageText = it }, heightText, { heightText = it }, weightText, { weightText = it }, targetWeightText, { targetWeightText = it }, sex, { sex = it }, units, { units = it })
                         2 -> ChoicePage(Objective.entries, objective, { objective = it }, objectiveCopy)
                         3 -> FocusSelector(focusNames.map(FocusArea::valueOf).toSet()) { selected ->
@@ -295,9 +311,9 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                             fatText, { fatText = NutritionTargetRules.boundedIntegerInput(it, NutritionTargetRules.MAX_FAT) },
                             waterText, { waterText = NutritionTargetRules.boundedIntegerInput(it, NutritionTargetRules.MAX_WATER_ML) },
                         )
-                        14 -> profile()?.let { PlayerReportPage(it) }
+                        14 -> profile()?.let { PlayerReportPage(it, playerPrefs.avatar) }
                         15 -> SystemInitializationPage(name.ifBlank { "PLAYER" }, profile())
-                        else -> profile()?.let { CloudSavePage(it, onComplete) }
+                        else -> profile()?.let { CloudSavePage(it, signedIn, onComplete) }
                     }
                 }
                 }
@@ -313,7 +329,7 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                     shadowElevation = 0.dp,
                 ) {
                     if (step == 0) {
-                        SystemButton("Begin player creation", ::next, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp))
+                        SystemButton("Begin player creation", { showAccess = true }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), enabled = !busy)
                     } else {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             SystemButton("Back", ::back, Modifier.weight(.32f), secondary = true)
@@ -328,32 +344,6 @@ fun OnboardingScreen(externalError: String? = null, onComplete: (OnboardingProfi
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun InitializationIntro() {
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text("Which days can you train?", style = MaterialTheme.typography.displayMedium)
-        Text("Choose your schedule, equipment and goals. Review every session before you save.", color = TextSecondary)
-        com.ascend.app.ui.components.SummitPanel(Modifier.fillMaxWidth()) {
-            Text("Example week", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Text("3 days", style = MaterialTheme.typography.displayMedium)
-            Text("Full body · 30 min each", color = TextSecondary)
-            Spacer(Modifier.height(12.dp))
-            Spacer(Modifier.height(12.dp))
-            WeekSchedule("1,3,5", LocalDate.now())
-            Spacer(Modifier.height(16.dp))
-            listOf("Mon" to "Full body A", "Wed" to "Full body B", "Fri" to "Full body C").forEach { (day, label) ->
-                Row(Modifier.padding(vertical = 8.dp)) {
-                    Text(day, Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium, color = EnergyCyan)
-                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text("30 min", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                }
-            }
-        }
-        Text("Your plan stays editable. You can use ASCEND offline.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
     }
 }
 
@@ -609,7 +599,7 @@ internal fun MacroBalanceFeedback(calories: String, protein: String, carbs: Stri
 }
 
 @Composable
-private fun PlayerReportPage(profile: OnboardingProfile) {
+private fun PlayerReportPage(profile: OnboardingProfile, avatar: Int) {
     val age = java.time.Period.between(profile.birthDate, LocalDate.now()).years
     val target = profile.manualTargets ?: NutritionEngine.calculate(
         profile.weightKg, profile.heightCm, age, profile.sex, profile.activity, profile.objective,
@@ -621,10 +611,15 @@ private fun PlayerReportPage(profile: OnboardingProfile) {
         "${day.name.take(3).readable()} · ${session.name.readable()}" to session.estimatedMinutes
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        AscendCard(Modifier.fillMaxWidth(), highlighted = true, accent = EnergyEmerald) {
-            Text(profile.name, style = MaterialTheme.typography.headlineMedium)
-            Text(plan.title.readable(), style = MaterialTheme.typography.titleLarge, color = EnergyCyan)
-            Text("${profile.equipment.name.readable()} · Up to ${profile.sessionMinutes} min", color = TextSecondary)
+        com.ascend.app.ui.components.QuestFrame(Modifier.fillMaxWidth(), avatar) {
+            Column(Modifier.fillMaxWidth(.60f)) {
+                Text("PLAYER RECORD", color = EnergyCyan, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(16.dp))
+                Text(profile.name, style = MaterialTheme.typography.displayMedium)
+                Text(plan.title.readable(), style = MaterialTheme.typography.titleLarge, color = EnergyCyan)
+                Spacer(Modifier.height(8.dp))
+                Text("${profile.equipment.name.readable()} · Up to ${profile.sessionMinutes} min", color = TextSecondary)
+            }
         }
         AscendCard(Modifier.fillMaxWidth()) {
             Text("Your training week", style = MaterialTheme.typography.labelLarge, color = EnergyViolet)
@@ -760,54 +755,53 @@ private fun TypewriterText(text: String, key: Any) {
 }
 
 @Composable
-private fun CloudSavePage(profile: OnboardingProfile, onComplete: (OnboardingProfile) -> Unit) {
+private fun CloudSavePage(profile: OnboardingProfile, signedIn: String?, onComplete: (OnboardingProfile) -> Unit) {
     val context = LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
     val app = context.applicationContext as AscendApplication
     val scope = rememberCoroutineScope()
     var working by remember { mutableStateOf(false) }
     var resultMessage by remember { mutableStateOf<String?>(null) }
-    var linkedEmail by remember { mutableStateOf<String?>(null) }
     val signInStage by app.cloudProgress.stage.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AscendCard(Modifier.fillMaxWidth(), highlighted = true, accent = EnergyCyan) {
             Icon(Icons.Outlined.CloudDone, null, tint = EnergyCyan, modifier = Modifier.size(38.dp)); Spacer(Modifier.height(12.dp))
             Text("Back up your progress", style = MaterialTheme.typography.titleLarge)
-            Text("Sign in with Google to save a private progress snapshot to your account.", color = TextSecondary)
+            Text("Back up your name, goals, weight, training schedule, XP and recent daily totals to Firebase. Changes sync when online. Health Connect readings, chat and app choices stay on this device.", color = TextSecondary)
         }
         AscendCard(Modifier.fillMaxWidth(), accent = EnergyEmerald) {
             Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Security, null, tint = EnergyEmerald); Spacer(Modifier.width(12.dp)); Text("Your data stays private", style = MaterialTheme.typography.labelLarge, color = EnergyEmerald) }
             Spacer(Modifier.height(8.dp)); Text("Offline mode keeps your health and progress data on this device. You can connect Google later in Profile.", color = TextSecondary)
         }
         SystemButton(
-            if (working) signInStage?.label ?: "Finishing connection…" else if (app.cloudProgress.isConfigured) "Sign in with Google" else "Google save unavailable",
+            if (working) signInStage?.label ?: "Finishing connection…" else if (signedIn != null) "Enable backup · $signedIn" else if (app.cloudProgress.isConfigured) "Sign in with Google" else "Google save unavailable",
             {
+                if (signedIn != null) {
+                    onComplete(profile.copy(googleAccountEmail = signedIn))
+                    return@SystemButton
+                }
                 if (activity == null) { resultMessage = "Google sign-in is unavailable in this context."; return@SystemButton }
                 working = true; resultMessage = null
                 scope.launch {
                     try {
-                        app.cloudProgress.signInAndCreateBackup(activity, profile)
-                            .onSuccess { result ->
-                                linkedEmail = result.email
-                                if (result.backup.saved) onComplete(profile.copy(googleAccountEmail = result.email))
-                                else resultMessage = result.backup.message
-                            }
-                            .onFailure {
-                                if (it is kotlinx.coroutines.CancellationException) throw it
-                                resultMessage = it.message ?: "Google sign-in failed"
-                            }
+                        val email = app.cloudProgress.authenticate(activity).email ?: error("No email returned.")
+                        onComplete(profile.copy(googleAccountEmail = email))
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        resultMessage = failure.message ?: "Google sign-in failed"
                     } finally { working = false }
                 }
             }, Modifier.fillMaxWidth(), enabled = !working && app.cloudProgress.isConfigured,
         )
         SystemButton(
-            if (linkedEmail != null) "Continue · backup pending" else "Continue offline",
-            { onComplete(profile.copy(googleAccountEmail = linkedEmail)) }, Modifier.fillMaxWidth(), secondary = true, enabled = !working,
+            "Continue offline",
+            { onComplete(profile.copy(googleAccountEmail = null)) }, Modifier.fillMaxWidth(), secondary = true, enabled = !working,
         )
-        if (working) Text("Checking your account and waiting for backup confirmation. Your setup stays on this device.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        if (working) Text("Verifying your account. Backup status will appear in Profile.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         resultMessage?.let { Text(it, color = EnergyAmber, style = MaterialTheme.typography.bodyMedium) }
         if (!app.cloudProgress.isConfigured) Text("Google save is not configured for this build. You can save your progress privately on this device.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        QuoteCard("Protect the progress, but never confuse the record with the work. You are the work.")
+        Spacer(Modifier.height(8.dp))
     }
 }
 

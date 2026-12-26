@@ -220,6 +220,7 @@ class AscendRepository(
             ),
         )
         preferences.completeOnboarding()
+        scheduleProgress()
     }
 
     suspend fun updateNutritionTargets(calories: Int, protein: Int, carbs: Int, fat: Int, waterMl: Int) {
@@ -236,19 +237,14 @@ class AscendRepository(
         val updated = profile.copy(googleAccountEmail = user.email ?: error("No email returned by Google."))
         // Linking is a local, authenticated action. Cloud availability must not roll it back.
         dao.upsertProfile(updated)
-        return com.ascend.app.cloud.confirmBackup {
+        val backup = com.ascend.app.cloud.confirmBackup {
             cloudProgress.syncProgress(updated, target, dao.observeLifetimeXp().first(), dao.observeDailySummaries().first())
         }
+        if (!backup.saved) scheduleProgress()
+        return backup
     }
 
     suspend fun seedCoreData() {
-        if (dao.habitCount() == 0) {
-            listOf(
-                HabitEntity(id(), "Read 20 minutes", HabitType.DURATION.name, 20.0, "min", HabitDifficulty.NORMAL.name, "DAILY", createdAt = now()),
-                HabitEntity(id(), "10 minutes mobility", HabitType.DURATION.name, 10.0, "min", HabitDifficulty.NORMAL.name, "DAILY", createdAt = now() + 1),
-                HabitEntity(id(), "No junk food", HabitType.AVOIDANCE.name, 1.0, "done", HabitDifficulty.MEDIUM.name, "DAILY", createdAt = now() + 2),
-            ).forEach { dao.upsertHabit(it) }
-        }
         // Stable IDs let upgrades add newly shipped staples while IGNORE preserves any existing
         // catalog row and never collides with player-created foods (which use unique IDs).
         commonFoods().forEach { dao.insertFoodIfAbsent(it) }
@@ -576,7 +572,7 @@ class AscendRepository(
             dao.insertSystemMessage(SystemMessageEntity(id(), "SYSTEM_ACTION", receipt, now()))
             refresh
         }
-        if (changedDailyLog) dao.observeNutritionTarget().first()?.let { syncProgress(it) }
+        if (changedDailyLog) scheduleProgress()
     }
 
     private suspend fun executeSystemAction(action: SystemAction, date: LocalDate): String = when (action.type) {
@@ -592,7 +588,7 @@ class AscendRepository(
             "Logged in Nutrition.\n$snapshot"
         }
         SystemActionType.LOG_WEIGHT -> {
-            addWeight(action.target, date, "SYSTEM")
+            writeWeight(action.target, date, "SYSTEM")
             "Recorded ${action.target.displayAmount()} kg in Progress."
         }
         SystemActionType.COMPLETE_HABIT -> {
@@ -751,7 +747,12 @@ class AscendRepository(
         }
     }
 
-    suspend fun addWeight(weightKg: Double, date: LocalDate, note: String) {
+    suspend fun addWeight(weightKg: Double, date: LocalDate, note: String) = dailySummaryMutex.withLock {
+        writeWeight(weightKg, date, note)
+        refreshDailyStateLocked(date)
+    }
+
+    private suspend fun writeWeight(weightKg: Double, date: LocalDate, note: String) {
         require(weightKg in 25.0..400.0)
         dao.insertWeight(WeightEntryEntity(id(), weightKg, date.toString(), now(), note.trim()))
         awardXp(XpSourceType.WEIGHT, "weight_check_in", date, AscendConfig.WEIGHT_XP, "Body weight recorded")
@@ -914,17 +915,30 @@ class AscendRepository(
                 ),
             )
         }
-        if (sync) syncProgress(target)
+        if (sync) scheduleProgress()
     }
 
-    private suspend fun syncProgress(target: NutritionTargetEntity) {
-        val profile = dao.observeProfile().first()
-        if (profile != null) {
-            // Local logging succeeds even if cloud is unavailable. Profile offers an explicit retry.
-            try { cloudProgress.syncProgress(profile, target, dao.observeLifetimeXp().first(), dao.observeDailySummaries().first(), awaitConfirmation = false) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Offline data remains authoritative. */ }
+    suspend fun retryPendingBackup() {
+        val status = cloudProgress.backupStatus.value
+        if (!status.saved) scheduleProgress()
+    }
+
+    internal suspend fun scheduleProgress() {
+        val email = dao.observeProfile().first()?.googleAccountEmail ?: return
+        try {
+            cloudProgress.queueProgress(email)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A scheduler failure must never roll back a local action. Retry on app launch.
         }
+    }
+
+    suspend fun backupCurrentProgress() {
+        val profile = dao.observeProfile().first()?.takeIf { !it.googleAccountEmail.isNullOrBlank() } ?: return
+        val target = dao.observeNutritionTarget().first() ?: return
+        cloudProgress.syncProgress(profile, target, dao.observeLifetimeXp().first(),
+            dao.observeDailySummaries().first(), interactive = false)
     }
 
     private suspend fun syncObjectiveXp(type: XpSourceType, sourceId: String, date: LocalDate, complete: Boolean, amount: Int, description: String) {

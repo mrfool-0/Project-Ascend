@@ -1,8 +1,19 @@
 # Project ASCEND
 
-**1.12.0 · Android**
+**1.13.0 · Android**
 
 ASCEND is an offline-first native Android health, training, nutrition, habit, and progression tracker. Its original **ASCEND SYSTEM UI** uses a restrained dark-fantasy RPG language—player status, protocols, quests, ranks, and progression—while keeping health data legible and grounded.
+
+## First run and Focus
+
+Choose a portrait and optionally sign in with Google. Review notification, Health Connect and Focus access separately. Backups begin only after you choose cloud save. Existing players keep their data and can reach these settings through **Profile**.
+
+- **Home → All quests** opens the daily ledger. The current session shows actual movements from your plan.
+- **Profile → Preferences → Notifications** controls morning and workout alerts, the evening summary hour, nutrition, water and short walks.
+- **Profile → Explore → Focus timer & app blocking** lets you choose apps and a time limit. Opening a selected app during a timer returns you to Home. The optional missed-quest rule starts at 15 minutes. Stop a timer here at any time.
+- **Habits → Suggested for you** uses your setup and recent logs. You choose which suggestions become habits.
+
+See [design and Android research, privacy boundaries, verification and device checklist](docs/AWAKENING.md).
 
 ## Connect a phone or watch
 
@@ -53,9 +64,9 @@ To make a smaller change, tap a training day and edit an exercise, or use the ar
 - Daily, weekly, and player-created quest ledger; rank badges; level-up/quest/PR presentation; configurable WorkManager reminders; and settings. Quest and Progress are available from the player profile while the bottom bar stays focused on Home, Nutrition, Habits, and SYSTEM.
 - On-device SYSTEM with follow-up questions, live training and nutrition data, emotional check-ins, three coaching styles and animated replies
 - Review and confirm food, water, weight, habit, quest and training changes. The app rejects expired, stale or duplicate approvals.
-- An original mountain illustration links setup, Home and Profile. The navigation indicator, nutrition meter, habit feedback and chat adapt to Android’s reduced-motion preference.
+- Three original illustrated athletes and a portal scene link setup, quest entry, Home and Profile. The navigation indicator, nutrition meter, habit feedback and chat adapt to Android’s reduced-motion preference.
 - A dedicated Training center with calibrated plan previews, session time budgets, complete Full Body region selection, versioned exercise prescriptions and week-only rest-day swaps. Existing workout logs and nutrition targets survive a rebuild.
-- Evening warnings name unfinished scheduled quests and habits, suppress completed/off-day objectives, and open the relevant screen. Notification timing is approximate under Android battery management.
+- The evening recap lists open objectives or confirms a clear day. Notification timing is approximate under Android battery management.
 - Room persistence and Preferences DataStore; no analytics, ads, or mandatory network access
 - A local player profile photo picker that stores the selected image privately and decodes it efficiently for display
 - Optional Credential Manager Google sign-in with Firebase Authentication/Firestore progress snapshots; strict owner-only Firestore rules, verified identities, server timestamps, and build-appropriate Firebase App Check providers protect the backend while private offline mode remains fully supported

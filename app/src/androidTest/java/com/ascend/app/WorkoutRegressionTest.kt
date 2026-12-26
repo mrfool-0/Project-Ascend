@@ -52,13 +52,19 @@ class WorkoutRegressionTest {
             ui.waitForIdle()
         }
         capture("setup-start")
+        ui.onNodeWithText("Sign in with Google").assertExists()
         next("Begin player creation")
+        ui.onNodeWithText("Choose your permissions").assertIsDisplayed()
+        capture("setup-access")
+        next()
         ui.onNodeWithText("Imperial").performClick()
         ui.onNodeWithText("165.35").assertExists()
         ui.onNodeWithText("Metric").performClick()
         ui.onAllNodes(hasSetTextAction())[0].performTextInput("TEST")
         next()
         next()
+        // The system keyboard can outlive the name screen by a frame on a loaded emulator.
+        ui.waitUntil(3_000) { ui.onNodeWithText("Full body selected").isDisplayed() }
         ui.onNodeWithText("Full body selected").assertIsDisplayed()
         next()
         next()
